@@ -6,11 +6,10 @@ using UnityEngine.UI;
 
 namespace PhotoMania.UI
 {
-    /// <summary>Comic / pastel UI building blocks, all generated in code.</summary>
+    /// <summary>Comic / pastel UI helpers: colors, font, sprites, and small builders for the pieces made at runtime (tiles, controls).</summary>
     public static class UIKit
     {
         public static readonly Color Ink = new Color32(34, 30, 44, 255);
-        public static readonly Color Paper = new Color32(255, 250, 240, 255);
 
         // Crayon colors used for players and tiles.
         public static readonly (string name, Color color)[] Crayons =
@@ -35,12 +34,6 @@ namespace PhotoMania.UI
             new Color32(236, 222, 208, 255),
         };
 
-        public static Color RandomPastel(System.Random r = null)
-        {
-            int i = r != null ? r.Next(Pastels.Length) : UnityEngine.Random.Range(0, Pastels.Length);
-            return Pastels[i];
-        }
-
         public static Color Lighter(Color c, float t = 0.55f) => Color.Lerp(c, Color.white, t);
         public static Color Darker(Color c, float t = 0.3f) => Color.Lerp(c, Ink, t);
 
@@ -53,73 +46,52 @@ namespace PhotoMania.UI
         }
 
         // ---------- fonts ----------
-        static Font font;
+        static Font font, builtin;
+        public static Font BuiltinFont => builtin != null ? builtin : (builtin = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf"));
+
+        /// <summary>Kristen ITC from the OS (symbols it lacks fall back to Segoe UI Symbol). In edit mode the built-in
+        /// font is used, because an OS font cannot be saved into scenes or prefabs; ApplyFont swaps it at runtime.</summary>
         public static Font Font
         {
             get
             {
+                if (!Application.isPlaying) return BuiltinFont;
                 if (font == null)
                 {
-                    // Arial Rounded MT Bold from the OS; symbols it lacks fall back to Segoe UI Symbol.
                     try { font = Font.CreateDynamicFontFromOSFont(new[] { "Kristen ITC", "Arial Rounded MT Bold", "Segoe UI Symbol", "Arial" }, 48); }
                     catch { font = null; }
-                    if (font == null) font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+                    if (font == null) font = BuiltinFont;
                 }
                 return font;
             }
         }
 
-        // ---------- sprites ----------
-        static Sprite rounded, roundedSmall, circle, solidCircle, pill, flat;
-
-        public static Sprite Rounded => rounded ??= MakeRounded(128, 30, 5, true);
-        public static Sprite RoundedSmall => roundedSmall ??= MakeRounded(64, 14, 4, true);
-        public static Sprite Circle => circle ??= MakeRounded(128, 64, 6, true);
-        public static Sprite SolidCircle => solidCircle ??= MakeRounded(64, 32, 0, false);
-        public static Sprite Pill => pill ??= MakeRounded(96, 48, 5, true);
-        public static Sprite Flat => flat ??= MakeRounded(16, 0, 0, false);
-
-        /// <summary>White crayon-grain fill with an ink outline; Image.color tints the fill only.</summary>
-        static Sprite MakeRounded(int size, int radius, int border, bool grain)
+        /// <summary>Gives every Text under root (inactive ones too) the game font.</summary>
+        public static void ApplyFont(GameObject root)
         {
-            var tex = new Texture2D(size, size, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear };
-            var px = new Color32[size * size];
-            var rnd = new System.Random(size * 31 + radius);
-            float half = size * 0.5f;
-            for (int y = 0; y < size; y++)
-            {
-                for (int x = 0; x < size; x++)
-                {
-                    float px0 = x + 0.5f - half, py0 = y + 0.5f - half;
-                    float qx = Mathf.Abs(px0) - (half - radius), qy = Mathf.Abs(py0) - (half - radius);
-                    float outside = new Vector2(Mathf.Max(qx, 0), Mathf.Max(qy, 0)).magnitude + Mathf.Min(Mathf.Max(qx, qy), 0) - radius;
-                    // outside: <0 inside shape, distance to edge
-                    float a = Mathf.Clamp01(0.5f - outside);
-                    float inkT = border > 0 ? Mathf.Clamp01(outside + border + 0.5f) : 0f;
-                    float g = 1f;
-                    if (grain)
-                    {
-                        // soft vertical gradient (lighter top) + a darker inner rim along the bottom for a puffy cartoon look
-                        float vy = (float)y / (size - 1);
-                        g = Mathf.Lerp(0.92f, 1f, Mathf.SmoothStep(0f, 1f, vy));
-                        float inside = -outside - border;                 // distance from the ink line inwards
-                        float bottomness = Mathf.Clamp01(-py0 / half * 1.4f - 0.2f);
-                        float rim = 1f - Mathf.Clamp01(inside / 6f);
-                        g -= rim * bottomness * 0.12f;
-                    }
-                    Color fill = new Color(g, g, g, 1f);
-                    Color c = Color.Lerp(fill, Ink, inkT);
-                    c.a = a;
-                    px[y * size + x] = c;
-                }
-            }
-            tex.SetPixels32(px);
-            tex.Apply(false, true);
-            float b = Mathf.Max(radius, border) + 2;
-            if (b * 2 >= size) b = size / 2f - 1;
-            return Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), 100f, 0, SpriteMeshType.FullRect, new Vector4(b, b, b, b));
+            var f = Font;
+            foreach (var t in root.GetComponentsInChildren<Text>(true))
+                if (t.font == null || t.font == BuiltinFont) t.font = f;
         }
 
+        // ---------- sprites (PNG files in Resources/UI) ----------
+        static Sprite rounded, roundedSmall, circle, solidCircle, pill, flat;
+
+        public static Sprite Rounded => rounded != null ? rounded : (rounded = LoadSprite("Rounded"));
+        public static Sprite RoundedSmall => roundedSmall != null ? roundedSmall : (roundedSmall = LoadSprite("RoundedSmall"));
+        public static Sprite Circle => circle != null ? circle : (circle = LoadSprite("Circle"));
+        public static Sprite SolidCircle => solidCircle != null ? solidCircle : (solidCircle = LoadSprite("SolidCircle"));
+        public static Sprite Pill => pill != null ? pill : (pill = LoadSprite("Pill"));
+        public static Sprite Flat => flat != null ? flat : (flat = LoadSprite("Flat"));
+
+        static Sprite LoadSprite(string name)
+        {
+            var s = Resources.Load<Sprite>("UI/" + name);
+            if (s == null) Debug.LogWarning("PhotoMania: missing sprite Resources/UI/" + name);
+            return s;
+        }
+
+        public static Texture2D LoadTexture(string name) => Resources.Load<Texture2D>("UI/" + name);
         // ---------- layout helpers ----------
         public static RectTransform Rect(string name, Transform parent)
         {
@@ -195,52 +167,16 @@ namespace PhotoMania.UI
             return t;
         }
 
-        /// <summary>Big comic headline: white fill, thick ink outline, offset shadow.</summary>
-        public static Text Headline(Transform parent, string text, int size, Color fill)
-        {
-            var t = Label(parent, text, size, fill, TextAnchor.MiddleCenter, "Headline");
-            var o = t.gameObject.AddComponent<Outline>();
-            o.effectColor = Ink; o.effectDistance = new Vector2(4, -4);
-            var o2 = t.gameObject.AddComponent<Outline>();
-            o2.effectColor = Ink; o2.effectDistance = new Vector2(-4, 4);
-            var s = t.gameObject.AddComponent<Shadow>();
-            s.effectColor = new Color(0, 0, 0, 0.5f); s.effectDistance = new Vector2(8, -8);
-            return t;
-        }
-
         public static Button Button(Transform parent, string text, Color color, Action onClick, int fontSize = 44, string name = "Button")
         {
             var panel = Panel(parent, color, name, Pill, 6);
             var btn = panel.gameObject.AddComponent<Button>();
             btn.transition = Selectable.Transition.None;
             btn.targetGraphic = panel.Body();
-            btn.onClick.AddListener(() => { Sfx.Click(); onClick?.Invoke(); });
+            if (onClick != null) btn.onClick.AddListener(() => onClick());
             panel.gameObject.AddComponent<Bouncy>();
             if (!string.IsNullOrEmpty(text)) Label(panel, text, fontSize, Ink);
             return btn;
-        }
-
-        public static InputField Input(Transform parent, string value, string placeholder, int fontSize = 42, int maxChars = 14)
-        {
-            var panel = Panel(parent, Paper, "Input", Pill, 6);
-            var txt = Label(panel, "", fontSize, Ink, TextAnchor.MiddleCenter, "Text");
-            txt.rectTransform.Stretch(30, 30, 6, 6);
-            txt.supportRichText = false;
-            txt.horizontalOverflow = HorizontalWrapMode.Overflow;
-            var ph = Label(panel, placeholder, fontSize, new Color(Ink.r, Ink.g, Ink.b, 0.35f), TextAnchor.MiddleCenter, "Placeholder");
-            ph.rectTransform.Stretch(30, 30, 6, 6);
-            ph.fontStyle = FontStyle.Italic;
-            var input = panel.gameObject.AddComponent<InputField>();
-            input.textComponent = txt;
-            input.placeholder = ph;
-            input.targetGraphic = panel.Body();
-            input.characterLimit = maxChars;
-            input.caretColor = Ink;
-            input.caretWidth = 4;
-            input.customCaretColor = true;
-            input.selectionColor = new Color(1f, 0.8f, 0.3f, 0.6f);
-            input.text = value ?? "";
-            return input;
         }
 
         /// <summary>Little round badge with a symbol, used as an icon on sliders, switches and buttons.</summary>
@@ -279,51 +215,6 @@ namespace PhotoMania.UI
             }
         }
 
-        public static void Clear(Transform t)
-        {
-            for (int i = t.childCount - 1; i >= 0; i--) UnityEngine.Object.Destroy(t.GetChild(i).gameObject);
-        }
     }
 
-    /// <summary>Springy hover / press scale, comic style.</summary>
-    public class Bouncy : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, IPointerDownHandler, IPointerUpHandler
-    {
-        public float hoverScale = 1.06f, pressScale = 0.93f;
-        float target = 1f, vel, cur = 1f;
-        bool over;
-
-        public void OnPointerEnter(PointerEventData e) { over = true; target = hoverScale; }
-        public void OnPointerExit(PointerEventData e) { over = false; target = 1f; }
-        public void OnPointerDown(PointerEventData e) { target = pressScale; }
-        public void OnPointerUp(PointerEventData e) { target = over ? hoverScale : 1f; }
-
-        void OnDisable() { cur = target = 1f; vel = 0; transform.localScale = Vector3.one; }
-
-        void Update()
-        {
-            float dt = Mathf.Min(Time.unscaledDeltaTime, 0.05f);
-            float f = (target - cur) * 400f - vel * 18f;
-            vel += f * dt; cur += vel * dt;
-            transform.localScale = new Vector3(cur, cur, 1);
-        }
-
-        public void Kick(float amount = 0.25f) { vel += amount * 20f; }
-    }
-
-    /// <summary>Gentle idle wobble for headlines and logos.</summary>
-    public class Wobble : MonoBehaviour
-    {
-        public float angle = 2.5f, speed = 1.6f, bob = 6f;
-        float phase;
-        Vector2 basePos;
-        RectTransform rt;
-        void Start() { rt = (RectTransform)transform; basePos = rt.anchoredPosition; phase = UnityEngine.Random.value * 10f; }
-        void Update()
-        {
-            float t = Time.unscaledTime * speed + phase;
-            rt.localRotation = Quaternion.Euler(0, 0, Mathf.Sin(t) * angle);
-            rt.anchoredPosition = basePos + new Vector2(0, Mathf.Sin(t * 1.3f) * bob);
-        }
-        public void Rebase() { if (rt != null) basePos = rt.anchoredPosition; }
-    }
 }

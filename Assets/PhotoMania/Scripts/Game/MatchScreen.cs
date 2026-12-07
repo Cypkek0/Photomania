@@ -13,57 +13,59 @@ using UnityEngine.UI;
 
 namespace PhotoMania.Game
 {
-    /// <summary>A framed photo on a pastel card with a little tag.</summary>
-    public class PhotoFrame
+    /// <summary>The match. Its HUD, round cards, pause / game over / podium panels sit in the scene;
+    /// the filter tiles are made per round. Singleplayer when session == null, otherwise a peer-to-peer match.</summary>
+    public class MatchScreen : UIScreen
     {
-        public RectTransform Rt;
-        public RawImage Raw;
-        public CanvasGroup Group;
-        const float Pad = 14f;
+        [Header("HUD")]
+        public RectTransform timerBadge;
+        public Text roundLabel, timerText;
+        public Button pauseButton, submitBtn;
+        public TileBar bar;
+        public RectTransform imageArea;
+        public PhotoFrame targetFrame, playerFrame;
+        public RectTransform overlay;
 
-        public static PhotoFrame Create(Transform parent, Color color, string tag)
-        {
-            var f = new PhotoFrame();
-            f.Rt = UIKit.Panel(parent, color, "Frame_" + tag, UIKit.Rounded, 8);
-            f.Rt.anchorMin = f.Rt.anchorMax = new Vector2(0.5f, 0.5f);
-            var img = UIKit.Rect("Photo", f.Rt);
-            img.Stretch(Pad, Pad, Pad, Pad);
-            f.Raw = img.gameObject.AddComponent<RawImage>();
-            f.Raw.raycastTarget = false;
-            var tagPanel = UIKit.Panel(f.Rt, UIKit.Lighter(color, 0.3f), "Tag", UIKit.Pill, 4);
-            tagPanel.anchorMin = tagPanel.anchorMax = new Vector2(0, 1);
-            tagPanel.pivot = new Vector2(0, 0.5f);
-            tagPanel.anchoredPosition = new Vector2(18, 4);
-            tagPanel.sizeDelta = new Vector2(150, 44);
-            UIKit.Label(tagPanel, tag, 24, UIKit.Ink);
-            f.Group = f.Rt.gameObject.AddComponent<CanvasGroup>();
-            f.Group.blocksRaycasts = false;
-            return f;
-        }
+        [Header("Sidebar")]
+        public RectTransform soloCard;
+        public RectTransform soloAvatar;
+        public Text soloName, scoreText, soloBest;
+        public RectTransform playerList;
+        public PlayerRow sidebarRowPrefab;
 
-        /// <summary>Frame size so the whole picture fits inside box (aspect = w/h of the picture).</summary>
-        public static Vector2 Fit(Vector2 box, float aspect)
-        {
-            float w = box.x - Pad * 2, h = box.y - Pad * 2;
-            if (w / h > aspect) w = h * aspect; else h = w / aspect;
-            return new Vector2(w + Pad * 2, h + Pad * 2);
-        }
+        [Header("Round cards")]
+        public RectTransform introCard;
+        public Text introTitle, introSub, introTiles;
+        public RectTransform windupCard;
+        public Text windupPct, windupSub;
 
-        public void SetTexture(Texture t) { Raw.texture = t; }
-    }
+        [Header("Pause")]
+        public GameObject pausePanel;
+        public RectTransform pauseCard;
+        public Text pauseNote, pauseQuitLabel;
+        public Button resumeButton, pauseQuitButton;
 
-    /// <summary>The match: singleplayer when session == null, otherwise a peer-to-peer multiplayer match.</summary>
-    public class MatchScreen : MonoBehaviour
-    {
-        GameApp app;
+        [Header("Game over (singleplayer)")]
+        public GameObject gameOverPanel;
+        public RectTransform gameOverCard;
+        public Text gameOverWho, gameOverScore, gameOverBest;
+        public Button gameOverBack;
+
+        [Header("Podium (multiplayer)")]
+        public GameObject podiumPanel;
+        public RectTransform podiumCard;
+        [Tooltip("Index = place: 0 = 1st (centre), 1 = 2nd (left), 2 = 3rd (right).")]
+        public PodiumSlot[] podiumSlots = new PodiumSlot[3];
+        public Button podiumQuit;
+
+        [Serializable]
+        public class PodiumSlot { public RectTransform block; public RectTransform who; public RectTransform avatar; public Text name; }
+
+        GameApp app => GameApp.I;
         Session session;
         bool Multi => session != null;
-
-        RectTransform root, imageArea, sidebar, overlay, timerBadge;
-        TileBar bar;
-        PhotoFrame targetFrame, playerFrame;
-        Text timerText, roundLabel, scoreText;
-        readonly Dictionary<int, RectTransform> sideCards = new Dictionary<int, RectTransform>();
+        bool Paused => pausePanel.activeSelf;
+        readonly Dictionary<int, PlayerRow> sideRows = new Dictionary<int, PlayerRow>();
 
         // state
         readonly System.Random rng = new System.Random();
@@ -76,8 +78,6 @@ namespace PhotoMania.Game
         Texture2D playerTex, targetTex;
         float timeLeft;
         bool playing, leaving, busy, submitted;
-        Button submitBtn;
-        const float SubmitW = 200f;
         bool renderBusy, renderDirty;
         int lastTier = -1;
         float lastAccuracy;
@@ -86,22 +86,64 @@ namespace PhotoMania.Game
         readonly ConcurrentQueue<Action> mainQueue = new ConcurrentQueue<Action>();
         readonly Queue<RoundData> roundQueue = new Queue<RoundData>();
         ResultsMsg lastResults;
-        GameObject pauseMenu;
         int lastTickSecond = -1;
 
-        public void Init(GameApp app, Session session)
+        void Awake()
         {
-            this.app = app;
-            this.session = session;
-            root = (RectTransform)transform;
-            Build();
+            bar.Changed = RequestRender;
+            pauseButton.onClick.AddListener(TogglePause);
+            submitBtn.onClick.AddListener(() => Submit(false));
+            resumeButton.onClick.AddListener(ClosePause);
+            pauseQuitButton.onClick.AddListener(QuitMatch);
+            gameOverBack.onClick.AddListener(() => app.ShowMenu());
+            podiumQuit.onClick.AddListener(() => { session?.Leave(); session = null; app.ShowMenu(); });
+        }
+
+        /// <summary>Starts a fresh match on this (already visible) screen.</summary>
+        public void Begin(Session s)
+        {
+            ResetMatch();
+            session = s;
+            BuildSidebar();
             if (Multi)
             {
-                session.RoundStarted += r => roundQueue.Enqueue(r);
-                session.RoundResolved += r => lastResults = r;
-                session.Ended += _ => leaving = true;
+                s.RoundStarted += r => { if (session == s) roundQueue.Enqueue(r); };
+                s.RoundResolved += r => { if (session == s) lastResults = r; };
+                s.Ended += _ => { if (session == s) leaving = true; };
             }
             else StartCoroutine(SingleplayerLoop());
+        }
+
+        public override void OnHide()
+        {
+            ResetMatch();
+            session = null;
+        }
+
+        /// <summary>Back to an empty board: no tiles, no photos, every panel hidden.</summary>
+        void ResetMatch()
+        {
+            StopAllCoroutines();
+            Time.timeScale = 1f;
+            round = 0; score = 0; lineup = null; lastPhoto = null; rd = null; src = null; targetImg = null;
+            timeLeft = 0; playing = leaving = busy = submitted = false;
+            renderBusy = renderDirty = false; renderVersion++;
+            lastTier = -1; lastAccuracy = 0; lastResults = null; lastTickSecond = -1;
+            roundQueue.Clear();
+            while (mainQueue.TryDequeue(out _)) { }
+            bar.ClearAll();
+            bar.SetInteractable(false);
+            submitBtn.gameObject.SetActive(false);
+            targetFrame.gameObject.SetActive(false);
+            playerFrame.gameObject.SetActive(false);
+            introCard.gameObject.SetActive(false);
+            windupCard.gameObject.SetActive(false);
+            pausePanel.SetActive(false);
+            gameOverPanel.SetActive(false);
+            podiumPanel.SetActive(false);
+            roundLabel.text = "";
+            timerText.text = "";
+            timerText.color = UIKit.Ink;
         }
 
         void OnDestroy()
@@ -111,112 +153,31 @@ namespace PhotoMania.Game
             if (targetTex) Destroy(targetTex);
         }
 
-        // ------------------------------------------------------------------ layout
-        void Build()
-        {
-            // logo (top centre)
-            var logo = app.Logo(root, 270);
-            logo.anchorMin = logo.anchorMax = new Vector2(0.5f, 1); logo.anchoredPosition = new Vector2(0, -92);
-            logo.gameObject.AddComponent<Wobble>().angle = 1.5f;
-
-            // timer badge (top right) + pause button
-            timerBadge = UIKit.Panel(root, UIKit.Pastels[2], "Timer", UIKit.Rounded, 7);
-            timerBadge.Place(new Vector2(1, 1), new Vector2(-270, -88), new Vector2(300, 140));
-            roundLabel = UIKit.Label(timerBadge, "", 30, UIKit.Ink);
-            roundLabel.rectTransform.Stretch(10, 10, 10, 86);
-            timerText = UIKit.Label(timerBadge, "", 64, UIKit.Ink);
-            timerText.rectTransform.Stretch(10, 10, 44, 6);
-
-            var pause = UIKit.Button(root, "II", UIKit.Pastels[8], TogglePause, 40, "Pause");
-            ((RectTransform)pause.transform).Place(new Vector2(1, 1), new Vector2(-62, -62), new Vector2(92, 92));
-            ((RectTransform)pause.transform).Find("Body").GetComponent<Image>().sprite = UIKit.Circle;
-            ((RectTransform)pause.transform).Find("Shadow").GetComponent<Image>().sprite = UIKit.Circle;
-
-
-            // tiles + arrows (bottom)
-            bar = TileBar.Create(root);
-            bar.GetComponent<RectTransform>().anchorMin = new Vector2(0, 0);
-            var barRt = (RectTransform)bar.transform;
-            barRt.anchorMin = new Vector2(0, 0); barRt.anchorMax = new Vector2(1, 0); barRt.pivot = new Vector2(0.5f, 0);
-            barRt.offsetMin = new Vector2(24, 18); barRt.offsetMax = new Vector2(-24 - SubmitW - 20, 312);
-            bar.Changed = RequestRender;
-            bar.SetInteractable(false);
-
-            // submit button (bottom right, next to the tiles): lock in the current tiles
-            submitBtn = UIKit.Button(root, "Submit\n✓", UIKit.Pastels[3], Submit, 44, "Submit");
-            var sRt = (RectTransform)submitBtn.transform;
-            sRt.anchorMin = sRt.anchorMax = new Vector2(1, 0); sRt.pivot = new Vector2(1, 0.5f);
-            sRt.anchoredPosition = new Vector2(-24, 18 + 147);
-            sRt.sizeDelta = new Vector2(SubmitW, 170);
-            submitBtn.gameObject.SetActive(false);
-
-            var arrows = ArrowStream.Create(root);
-            var aRt = (RectTransform)arrows.transform;
-            aRt.anchorMin = new Vector2(0, 0); aRt.anchorMax = new Vector2(1, 0); aRt.pivot = new Vector2(0.5f, 0);
-            aRt.offsetMin = new Vector2(24, 326); aRt.offsetMax = new Vector2(-24, 374);
-
-            // sidebar (left)
-            sidebar = UIKit.Rect("Sidebar", root);
-            sidebar.anchorMin = new Vector2(0, 0); sidebar.anchorMax = new Vector2(0, 1); sidebar.pivot = new Vector2(0, 1);
-            sidebar.offsetMin = new Vector2(24, 392); sidebar.offsetMax = new Vector2(364, -24);
-            BuildSidebar();
-
-            // image area (centre / right)
-            imageArea = UIKit.Rect("ImageArea", root);
-            imageArea.anchorMin = new Vector2(0, 0); imageArea.anchorMax = new Vector2(1, 1);
-            imageArea.offsetMin = new Vector2(392, 392); imageArea.offsetMax = new Vector2(-24, -196);
-
-            targetFrame = PhotoFrame.Create(imageArea, UIKit.Pastels[0], "Target");
-            playerFrame = PhotoFrame.Create(imageArea, UIKit.Pastels[5], "Yours");
-            targetFrame.Rt.gameObject.SetActive(false);
-            playerFrame.Rt.gameObject.SetActive(false);
-
-            overlay = UIKit.Rect("MatchOverlay", root);
-            overlay.Stretch();
-        }
-
+        // ------------------------------------------------------------------ sidebar
         void BuildSidebar()
         {
-            UIKit.Clear(sidebar);
-            sideCards.Clear();
+            soloCard.gameObject.SetActive(!Multi);
+            playerList.gameObject.SetActive(Multi);
+            for (int i = playerList.childCount - 1; i >= 0; i--) Destroy(playerList.GetChild(i).gameObject);
+            sideRows.Clear();
             if (!Multi)
             {
-                var card = UIKit.Panel(sidebar, UIKit.Pastels[1], "PlayerCard", UIKit.Rounded, 7);
-                card.anchorMin = new Vector2(0, 1); card.anchorMax = new Vector2(1, 1); card.pivot = new Vector2(0.5f, 1);
-                card.offsetMin = new Vector2(0, -420); card.offsetMax = new Vector2(0, -10);
-                var av = PlayerAvatar.Create(card, Settings.Color, 150);
-                av.anchorMin = av.anchorMax = new Vector2(0.5f, 1); av.anchoredPosition = new Vector2(0, -100);
-                av.gameObject.AddComponent<Wobble>().angle = 4f;
-                var n = UIKit.Label(card, Settings.Name, 40, Color.black);
-                n.rectTransform.Place(new Vector2(0.5f, 1), new Vector2(0, -215), new Vector2(300, 56));
-                n.resizeTextForBestFit = true; n.resizeTextMinSize = 20; n.resizeTextMaxSize = 40;
-                var sl = UIKit.Label(card, "Score", 26, UIKit.Ink);
-                sl.rectTransform.Place(new Vector2(0.5f, 1), new Vector2(0, -268), new Vector2(300, 40));
-                scoreText = UIKit.Label(card, "0", 64, UIKit.Ink);
-                scoreText.rectTransform.Place(new Vector2(0.5f, 1), new Vector2(0, -320), new Vector2(300, 70));
-                var best = UIKit.Label(card, "★ Best " + Settings.HighScore, 26, UIKit.Ink);
-                best.rectTransform.Place(new Vector2(0.5f, 1), new Vector2(0, -380), new Vector2(300, 40));
+                PlayerAvatar.Recolor(soloAvatar, Settings.Color);
+                soloName.text = Settings.Name;
+                scoreText.text = "0";
+                soloBest.text = "★ Best " + Settings.HighScore;
                 return;
             }
             var players = session.Players;
-            float h = Mathf.Min(96f, (sidebar.rect.height > 10 ? sidebar.rect.height : 640f) / Mathf.Max(1, players.Count) - 10f);
             for (int i = 0; i < players.Count; i++)
             {
                 var p = players[i];
-                var card = UIKit.Panel(sidebar, p.Id == session.LocalId ? UIKit.Pastels[1] : UIKit.Pastels[(p.Color + 4) % UIKit.Pastels.Length], "P" + p.Id, UIKit.Pill, 5);
-                card.anchorMin = new Vector2(0, 1); card.anchorMax = new Vector2(1, 1); card.pivot = new Vector2(0.5f, 1);
-                card.offsetMin = new Vector2(0, -(i + 1) * (h + 10)); card.offsetMax = new Vector2(0, -i * (h + 10));
-                var av = PlayerAvatar.Create(card, p.Color, h - 14);
-                av.anchorMin = av.anchorMax = new Vector2(0, 0.5f); av.anchoredPosition = new Vector2(h * 0.5f + 4, 0);
-                var n = UIKit.Label(card, p.Name, 28, Color.black, TextAnchor.MiddleLeft, "Name");
-                n.rectTransform.Stretch(h + 10, 80, 4, h * 0.42f);
-                n.resizeTextForBestFit = true; n.resizeTextMinSize = 16; n.resizeTextMaxSize = 28;
-                var s = UIKit.Label(card, Mathf.RoundToInt(p.Score).ToString(), 30, UIKit.Ink, TextAnchor.MiddleLeft, "Score");
-                s.rectTransform.Stretch(h + 10, 80, h * 0.5f, 4);
-                var cross = UIKit.Label(card, "✕", (int)(h * 0.9f), new Color32(220, 40, 60, 255), TextAnchor.MiddleRight, "Cross");
-                cross.rectTransform.Stretch(0, 16, 0, 0);
-                cross.enabled = p.Out;
-                sideCards[p.Id] = card;
+                var row = Instantiate(sidebarRowPrefab, playerList);
+                UIKit.ApplyFont(row.gameObject);
+                var rt = (RectTransform)row.transform;
+                rt.anchoredPosition = new Vector2(0, -i * (rt.sizeDelta.y + 10));
+                row.Set(p, p.Name, p.Id == session.LocalId ? UIKit.Pastels[1] : UIKit.Pastels[(p.Color + 4) % UIKit.Pastels.Length]);
+                sideRows[p.Id] = row;
             }
         }
 
@@ -224,16 +185,16 @@ namespace PhotoMania.Game
         {
             foreach (var p in players)
             {
-                if (!sideCards.TryGetValue(p.Id, out var card) || card == null) continue;
-                card.Find("Score").GetComponent<Text>().text = Mathf.RoundToInt(p.Score).ToString();
-                var cross = card.Find("Cross").GetComponent<Text>();
+                if (!sideRows.TryGetValue(p.Id, out var row) || row == null) continue;
+                row.scoreText.text = Mathf.RoundToInt(p.Score).ToString();
+                var cross = row.cross;
                 if (p.Out && !cross.enabled)
                 {
                     cross.enabled = true;
                     cross.transform.localScale = Vector3.one * 2.5f;
                     Tween.Scale(cross.transform, 1f, 0.4f, Ease.OutBack, null, true);
                 }
-                if (p.Left) card.Find("Name").GetComponent<Text>().text = p.Name + " (left)";
+                if (p.Left) row.nameText.text = p.Name + " (left)";
             }
         }
 
@@ -245,11 +206,11 @@ namespace PhotoMania.Game
             if (leaving) { leaving = false; return; }
 
             if (Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame) TogglePause();
-            if (Keyboard.current != null && pauseMenu == null &&
-                (Keyboard.current.enterKey.wasPressedThisFrame || Keyboard.current.numpadEnterKey.wasPressedThisFrame)) Submit();
+            if (Keyboard.current != null && !Paused &&
+                (Keyboard.current.enterKey.wasPressedThisFrame || Keyboard.current.numpadEnterKey.wasPressedThisFrame)) Submit(true);
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
             // dev shortcuts for manual testing: F1 = end the round now, F2 = set tiles to the solution
-            if (Keyboard.current != null && playing && pauseMenu == null)
+            if (Keyboard.current != null && playing && !Paused)
             {
                 if (Keyboard.current.f2Key.wasPressedThisFrame && rd != null) bar.Apply(rd.Target);
                 if (Keyboard.current.f1Key.wasPressedThisFrame) timeLeft = 0f;
@@ -275,11 +236,11 @@ namespace PhotoMania.Game
         }
 
         /// <summary>Lock in the current tiles before the clock runs out.</summary>
-        void Submit()
+        void Submit(bool fromKey)
         {
-            if (!playing || submitted || pauseMenu != null || rd == null) return;
+            if (!playing || submitted || Paused || rd == null) return;
             submitted = true;
-            Sfx.Click();
+            if (fromKey) Sfx.Click(); // a mouse click already sounds via Bouncy
             Tween.Scale(submitBtn.transform, 0f, 0.25f, Ease.InBack, () => submitBtn.gameObject.SetActive(false), true);
             if (!Multi) { timeLeft = 0f; return; }
 
@@ -412,10 +373,10 @@ namespace PhotoMania.Game
             yield return new WaitForSeconds(2.6f);
             var icg = intro.GetComponent<CanvasGroup>();
             Tween.Fade(icg, 0f, 0.35f);
-            Tween.Scale(intro, 1.2f, 0.35f, Ease.InCubic, () => Destroy(intro.gameObject));
+            Tween.Scale(intro, 1.2f, 0.35f, Ease.InCubic, () => intro.gameObject.SetActive(false));
             yield return new WaitForSeconds(0.3f);
 
-            // --- memorize: target big in the middle for 5 seconds
+            // --- get ready: target big in the middle for 5 seconds
             var area = imageArea.rect.size;
             float aspect = (float)targetImg.W / targetImg.H;
             var big = PhotoFrame.Fit(area, aspect);
@@ -491,16 +452,13 @@ namespace PhotoMania.Game
 
         RectTransform RoundIntro(RoundData r)
         {
-            var panel = UIKit.Panel(overlay, UIKit.Pastels[rng.Next(UIKit.Pastels.Length)], "RoundIntro", UIKit.Rounded, 10);
-            panel.Place(new Vector2(0.5f, 0.5f), new Vector2(0, 140), new Vector2(900, 380));
-            var cg = panel.gameObject.AddComponent<CanvasGroup>();
-            cg.blocksRaycasts = false;
-            var title = UIKit.Headline(panel, $"ROUND {r.Round}", 150, Color.white);
-            title.rectTransform.Stretch(20, 20, 20, 150);
-            var sub = UIKit.Label(panel, $"{Mathf.RoundToInt(r.Time)} seconds  ·  {Mathf.RoundToInt(r.Required * 100)}% accuracy to pass", 40, UIKit.Ink);
-            sub.rectTransform.Stretch(30, 30, 230, 70);
-            var tiles = UIKit.Label(panel, $"{r.Lineup.Length} filter{(r.Lineup.Length == 1 ? "" : "s")} in play", 30, UIKit.Ink);
-            tiles.rectTransform.Stretch(30, 30, 300, 20);
+            var panel = introCard;
+            panel.gameObject.SetActive(true);
+            panel.Body().color = UIKit.Pastels[rng.Next(UIKit.Pastels.Length)];
+            panel.GetComponent<CanvasGroup>().alpha = 1f;
+            introTitle.text = $"ROUND {r.Round}";
+            introSub.text = $"{Mathf.RoundToInt(r.Time)} seconds  ·  {Mathf.RoundToInt(r.Required * 100)}% accuracy to pass";
+            introTiles.text = $"{r.Lineup.Length} filter{(r.Lineup.Length == 1 ? "" : "s")} in play";
             panel.localScale = Vector3.zero;
             panel.localRotation = Quaternion.Euler(0, 0, -6);
             Tween.Scale(panel, 1f, 0.6f, Ease.OutElastic);
@@ -550,14 +508,17 @@ namespace PhotoMania.Game
         // ------------------------------------------------------------------ accuracy windup
         IEnumerator Windup(float acc, bool pass, string subtitle, bool dramatic = true)
         {
-            var panel = UIKit.Panel(overlay, Color.white, "Windup", UIKit.Circle, 10);
-            panel.Place(new Vector2(0.5f, 0.5f), new Vector2(0, 120), new Vector2(560, 560));
-            var cg = panel.gameObject.AddComponent<CanvasGroup>();
-            cg.blocksRaycasts = false;
-            var pct = UIKit.Headline(panel, "0%", 60, Color.white);
-            pct.rectTransform.Stretch(20, 20, 60, 160);
-            var sub = UIKit.Label(panel, "", 34, UIKit.Ink);
-            sub.rectTransform.Stretch(60, 60, 380, 90);
+            var panel = windupCard;
+            panel.gameObject.SetActive(true);
+            panel.anchoredPosition = new Vector2(0, 120);
+            panel.localRotation = Quaternion.identity;
+            var cg = panel.GetComponent<CanvasGroup>();
+            cg.alpha = 1f;
+            var pct = windupPct;
+            var sub = windupSub;
+            pct.text = "0%";
+            pct.fontSize = 60;
+            sub.text = "";
             panel.localScale = Vector3.zero;
             Tween.Scale(panel, 1f, 0.4f, Ease.OutBack);
             var body = panel.Body();
@@ -595,7 +556,7 @@ namespace PhotoMania.Game
                 Tween.To(panel, "sink", 0.6f, Ease.OutCubic, k => panel.anchoredPosition = new Vector2(0, 120 - 30 * k));
             }
             yield return new WaitForSecondsRealtime(2.4f);
-            Tween.Fade(cg, 0f, 0.3f, () => { if (panel) Destroy(panel.gameObject); }, true);
+            Tween.Fade(cg, 0f, 0.3f, () => { if (panel) panel.gameObject.SetActive(false); }, true);
             Tween.Scale(panel, 0.6f, 0.3f, Ease.InBack, null, true);
             yield return new WaitForSecondsRealtime(0.3f);
         }
@@ -609,30 +570,15 @@ namespace PhotoMania.Game
             if (round - 1 > Settings.BestRound) Settings.BestRound = round - 1;
             yield return new WaitForSecondsRealtime(0.4f);
             app.Grey.SetGrey(false);
-            UIKit.Clear(overlay);
+            introCard.gameObject.SetActive(false);
+            windupCard.gameObject.SetActive(false);
 
-            var dim = UIKit.Img(overlay, UIKit.Flat, new Color(0, 0, 0, 0.25f), "Dim");
-            dim.rectTransform.Stretch(); dim.raycastTarget = true;
-            var card = UIKit.Panel(overlay, UIKit.Pastels[8], "GameOver", UIKit.Rounded, 10);
-            card.Place(new Vector2(0.5f, 0.5f), new Vector2(0, 40), new Vector2(980, 720));
-            var title = UIKit.Headline(card, "Great effort!", 104, Color.white);
-            title.rectTransform.Place(new Vector2(0.5f, 1), new Vector2(0, -100), new Vector2(940, 140));
-            title.gameObject.AddComponent<Wobble>();
-            var who = UIKit.Label(card, $"Well played, {Settings.Name}. You made it through {round - 1} round{(round - 1 == 1 ? "" : "s")}.", 38, UIKit.Ink);
-            who.rectTransform.Place(new Vector2(0.5f, 1), new Vector2(0, -240), new Vector2(880, 90));
-            var sc = UIKit.Label(card, $"Score  {final}", 72, UIKit.Ink);
-            sc.rectTransform.Place(new Vector2(0.5f, 1), new Vector2(0, -330), new Vector2(880, 100));
-
-            var bestPanel = UIKit.Panel(card, UIKit.Pastels[2], "Best", UIKit.Pill, 6);
-            bestPanel.Place(new Vector2(0.5f, 1), new Vector2(0, -450), new Vector2(560, 100));
-            UIKit.Label(bestPanel, record ? $"★ NEW HIGH SCORE! ★" : $"★ High score  {Settings.HighScore}", 40, UIKit.Ink);
-            bestPanel.gameObject.AddComponent<Wobble>().angle = 3f;
-
-            var back = UIKit.Button(card, "Back to menu", UIKit.Crayons[3].color, () => app.ShowMenu(), 44);
-            ((RectTransform)back.transform).Place(new Vector2(0.5f, 0), new Vector2(0, 90), new Vector2(440, 100));
-
-            card.localScale = Vector3.zero;
-            Tween.Scale(card, 1f, 0.6f, Ease.OutBack, null, true);
+            gameOverWho.text = $"Well played, {Settings.Name}. You made it through {round - 1} round{(round - 1 == 1 ? "" : "s")}.";
+            gameOverScore.text = $"Score  {final}";
+            gameOverBest.text = record ? "★ NEW HIGH SCORE! ★" : $"★ High score  {Settings.HighScore}";
+            gameOverPanel.SetActive(true);
+            gameOverCard.localScale = Vector3.zero;
+            Tween.Scale(gameOverCard, 1f, 0.6f, Ease.OutBack, null, true);
             app.Fireworks.Confetti(record ? 220 : 90);
             if (record) app.Fireworks.Show(2.5f);
         }
@@ -642,88 +588,52 @@ namespace PhotoMania.Game
         {
             playing = false;
             app.Grey.SetGrey(false);
-            UIKit.Clear(overlay);
-            var dim = UIKit.Img(overlay, UIKit.Flat, new Color(0, 0, 0, 0.2f), "Dim");
-            dim.rectTransform.Stretch(); dim.raycastTarget = true;
-            var card = UIKit.Panel(overlay, UIKit.Pastels[6], "Podium", UIKit.Rounded, 10);
-            card.Place(new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(1400, 900));
-            var title = UIKit.Headline(card, "Podium", 110, Color.white);
-            title.rectTransform.Place(new Vector2(0.5f, 1), new Vector2(0, -90), new Vector2(900, 140));
-            title.gameObject.AddComponent<Wobble>();
+            introCard.gameObject.SetActive(false);
+            windupCard.gameObject.SetActive(false);
+            podiumPanel.SetActive(true);
 
-            int[] order = { 1, 0, 2 }; // left: 2nd, centre: 1st, right: 3rd
             float[] heights = { 330, 240, 170 };
-            Color[] medal = { new Color32(255, 220, 90, 255), new Color32(220, 225, 235, 255), new Color32(235, 170, 110, 255) };
-            for (int slot = 0; slot < 3; slot++)
+            for (int place = 0; place < podiumSlots.Length; place++)
             {
-                int place = order[slot];
-                if (place >= ranked.Count) continue;
+                var slot = podiumSlots[place];
+                bool has = place < ranked.Count;
+                slot.block.gameObject.SetActive(has);
+                slot.who.gameObject.SetActive(has);
+                if (!has) continue;
                 var p = ranked[place];
-                float x = (slot - 1) * 380f;
-                var block = UIKit.Panel(card, medal[place], "Block" + place, UIKit.Rounded, 8);
-                block.anchorMin = block.anchorMax = new Vector2(0.5f, 0); block.pivot = new Vector2(0.5f, 0);
-                block.anchoredPosition = new Vector2(x, 170);
-                block.sizeDelta = new Vector2(320, 0);
+                var block = slot.block;
+                var who = slot.who;
                 float hgt = heights[place];
-                Tween.To(block, "grow", 0.8f, Ease.OutBack, k => block.sizeDelta = new Vector2(320, hgt * k), null, true, 0.3f + (2 - place) * 0.35f);
-                var num = UIKit.Headline(block, (place + 1).ToString(), 110, Color.white);
-                num.rectTransform.Stretch(0, 0, 10, 10);
-
-                var who = UIKit.Rect("Who" + place, card);
-                who.anchorMin = who.anchorMax = new Vector2(0.5f, 0);
-                who.anchoredPosition = new Vector2(x, 170 + hgt + 135);
-                who.sizeDelta = new Vector2(360, 230);
-                var av = PlayerAvatar.Create(who, p.Color, 150);
-                av.anchoredPosition = new Vector2(0, 30);
-                av.gameObject.AddComponent<Wobble>().angle = 5f;
-                var namePanel = UIKit.Panel(who, Color.white, "Name", UIKit.Pill, 5);
-                namePanel.Place(new Vector2(0.5f, 0), new Vector2(0, 0), new Vector2(330, 70));
-                var n = UIKit.Label(namePanel, $"{p.Name}  ·  {Mathf.RoundToInt(p.Score)}", 30, Color.black);
-                n.resizeTextForBestFit = true; n.resizeTextMinSize = 16; n.resizeTextMaxSize = 30;
+                float bw = block.sizeDelta.x;
+                block.sizeDelta = new Vector2(bw, 0);
+                Tween.To(block, "grow", 0.8f, Ease.OutBack, k => block.sizeDelta = new Vector2(bw, hgt * k), null, true, 0.3f + (2 - place) * 0.35f);
+                who.anchoredPosition = new Vector2(who.anchoredPosition.x, 170 + hgt + 135);
+                PlayerAvatar.Recolor(slot.avatar, p.Color);
+                slot.name.text = $"{p.Name}  ·  {Mathf.RoundToInt(p.Score)}";
                 who.localScale = Vector3.zero;
                 Tween.Scale(who, 1f, 0.6f, Ease.OutBack, () => Sfx.Pop(), true, 0.9f + (2 - place) * 0.35f);
             }
-
-            var quit = UIKit.Button(card, "Quit", UIKit.Crayons[0].color, () =>
-            {
-                session?.Leave();
-                app.ShowMenu();
-            }, 44);
-            ((RectTransform)quit.transform).Place(new Vector2(0.5f, 0), new Vector2(0, 80), new Vector2(300, 96));
-            card.localScale = Vector3.zero;
-            Tween.Scale(card, 1f, 0.6f, Ease.OutBack, null, true);
+            podiumCard.localScale = Vector3.zero;
+            Tween.Scale(podiumCard, 1f, 0.6f, Ease.OutBack, null, true);
             app.Fireworks.Show(4f);
         }
 
         // ------------------------------------------------------------------ pause
         void TogglePause()
         {
-            if (pauseMenu != null) { ClosePause(); return; }
+            if (Paused) { ClosePause(); return; }
             if (!Multi) Time.timeScale = 0f;
-            var rootP = UIKit.Rect("Pause", app.OverlayRoot);
-            rootP.Stretch();
-            pauseMenu = rootP.gameObject;
-            var dim = UIKit.Img(rootP, UIKit.Flat, new Color(0.1f, 0.05f, 0.15f, 0.35f), "Dim");
-            dim.rectTransform.Stretch(); dim.raycastTarget = true;
-            var card = UIKit.Panel(rootP, UIKit.Pastels[7], "Card", UIKit.Rounded, 10);
-            card.Place(new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(680, 560));
-            var title = UIKit.Headline(card, "Paused", 96, Color.white);
-            title.rectTransform.Place(new Vector2(0.5f, 1), new Vector2(0, -90), new Vector2(600, 130));
-            var note = UIKit.Label(card, Multi ? "The shared clock keeps running!" : "The clock is stopped.", 30, UIKit.Ink);
-            note.rectTransform.Place(new Vector2(0.5f, 1), new Vector2(0, -180), new Vector2(600, 50));
-            var resume = UIKit.Button(card, "Resume", UIKit.Crayons[3].color, ClosePause, 46);
-            ((RectTransform)resume.transform).Place(new Vector2(0.5f, 0.5f), new Vector2(0, -40), new Vector2(420, 100));
-            var quit = UIKit.Button(card, Multi ? "Leave match" : "Quit to menu", UIKit.Crayons[0].color, QuitMatch, 46);
-            ((RectTransform)quit.transform).Place(new Vector2(0.5f, 0.5f), new Vector2(0, -170), new Vector2(420, 100));
-            card.localScale = Vector3.zero;
-            Tween.Scale(card, 1f, 0.4f, Ease.OutBack, null, true);
+            pauseNote.text = Multi ? "The shared clock keeps running!" : "The clock is stopped.";
+            pauseQuitLabel.text = Multi ? "Leave match" : "Quit to menu";
+            pausePanel.SetActive(true);
+            pauseCard.localScale = Vector3.zero;
+            Tween.Scale(pauseCard, 1f, 0.4f, Ease.OutBack, null, true);
         }
 
         void ClosePause()
         {
             Time.timeScale = 1f;
-            if (pauseMenu != null) Destroy(pauseMenu);
-            pauseMenu = null;
+            pausePanel.SetActive(false);
         }
 
         void QuitMatch()

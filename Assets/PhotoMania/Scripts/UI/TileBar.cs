@@ -170,13 +170,8 @@ namespace PhotoMania.UI
         Vector2 dragOffset;
         const float Gap = 14f;
 
-        public static TileBar Create(Transform parent)
-        {
-            var r = UIKit.Rect("TileBar", parent);
-            var b = r.gameObject.AddComponent<TileBar>();
-            b.rt = r;
-            return b;
-        }
+        void Awake() { rt = (RectTransform)transform; }
+
 
         public Vector2 TileSize
         {
