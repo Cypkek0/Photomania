@@ -26,13 +26,6 @@ namespace PhotoMania.Game
             PlayerAvatar.Recolor(avatar, Settings.Color);
             playerName.text = Settings.Name;
             highScore.text = Settings.HighScore.ToString();
-            var buttons = new[] { singleplayer, multiplayer, options, quit };
-            for (int i = 0; i < buttons.Length; i++)
-            {
-                var rt = buttons[i].transform;
-                rt.localScale = Vector3.zero;
-                Tween.Scale(rt, 1f, 0.45f, Ease.OutBack, null, true, 0.08f * i + 0.1f);
-            }
         }
     }
 }

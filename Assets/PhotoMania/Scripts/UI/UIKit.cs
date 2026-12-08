@@ -46,32 +46,23 @@ namespace PhotoMania.UI
         }
 
         // ---------- fonts ----------
-        static Font font, builtin;
-        public static Font BuiltinFont => builtin != null ? builtin : (builtin = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf"));
+        /// <summary>The game font (Art/Fonts/KristenITC.ttf), set on GameApp in the scene. Only for UI built at runtime
+        /// (filter tiles); everything in the scene and prefabs already has it assigned.</summary>
+        public static Font Font => Game.GameApp.I.font;
 
-        /// <summary>Kristen ITC from the OS (symbols it lacks fall back to Segoe UI Symbol). In edit mode the built-in
-        /// font is used, because an OS font cannot be saved into scenes or prefabs; ApplyFont swaps it at runtime.</summary>
-        public static Font Font
+        // ---------- animator shortcuts (clips + controllers live in Assets/PhotoMania/Animations) ----------
+        /// <summary>Restarts a state of the object's Animator (searches every layer).</summary>
+        public static void PlayAnim(this Component c, string state)
         {
-            get
-            {
-                if (!Application.isPlaying) return BuiltinFont;
-                if (font == null)
-                {
-                    try { font = Font.CreateDynamicFontFromOSFont(new[] { "Kristen ITC", "Arial Rounded MT Bold", "Segoe UI Symbol", "Arial" }, 48); }
-                    catch { font = null; }
-                    if (font == null) font = BuiltinFont;
-                }
-                return font;
-            }
+            var a = c.GetComponent<Animator>();
+            if (a != null && a.isActiveAndEnabled) a.Play(state, -1, 0f);
         }
 
-        /// <summary>Gives every Text under root (inactive ones too) the game font.</summary>
-        public static void ApplyFont(GameObject root)
+        /// <summary>Fires a trigger on the object's Animator (Pulse, Shake, Hide, Pass, Fail...).</summary>
+        public static void Trigger(this Component c, string trigger)
         {
-            var f = Font;
-            foreach (var t in root.GetComponentsInChildren<Text>(true))
-                if (t.font == null || t.font == BuiltinFont) t.font = f;
+            var a = c.GetComponent<Animator>();
+            if (a != null && a.isActiveAndEnabled) a.SetTrigger(trigger);
         }
 
         // ---------- sprites (PNG files in Resources/UI) ----------

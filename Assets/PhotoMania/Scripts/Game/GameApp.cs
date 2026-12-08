@@ -16,10 +16,13 @@ namespace PhotoMania.Game
         [Range(0.3f, 0.99f)] public float requiredAccuracy = 0.75f;
 
         [Header("Scene")]
+        [Tooltip("Font for UI built at runtime (filter tiles).")]
+        public Font font;
         public Canvas canvas;
         public DotBackground background;
         public Fireworks fireworks;
-        public GreyFade grey;
+        [Tooltip("Animator on GreyVolume (Grey.controller): fades the whole screen to grey when a round is missed.")]
+        public Animator grey;
 
         [Header("Screens")]
         public NameEntryScreen nameEntry;
@@ -31,7 +34,7 @@ namespace PhotoMania.Game
 
         public DotBackground Background => background;
         public Fireworks Fireworks => fireworks;
-        public GreyFade Grey => grey;
+        public void SetGrey(bool on) { if (grey != null) grey.SetBool("Grey", on); }
 
         UIScreen current;
 
@@ -42,7 +45,6 @@ namespace PhotoMania.Game
             Application.targetFrameRate = 60;
             Application.runInBackground = true; // multiplayer clocks must keep running when the window loses focus
             Time.timeScale = 1f;
-            UIKit.ApplyFont(canvas.gameObject);
             foreach (var s in new UIScreen[] { nameEntry, menu, options, multiplayer, lobby, match }) s.gameObject.SetActive(false);
             if (Settings.HasName) ShowMenu(); else ShowNameEntry(true);
         }
@@ -58,17 +60,12 @@ namespace PhotoMania.Game
             Session.Current?.Leave();
         }
 
-        /// <summary>Hides the current screen and pops the next one in.</summary>
+        /// <summary>Hides the current screen and shows the next one (its Animator plays Screen_Show on enable).</summary>
         void Show(UIScreen next)
         {
             if (current != null && current != next) { current.OnHide(); current.gameObject.SetActive(false); }
             current = next;
             next.gameObject.SetActive(true);
-            var rt = (RectTransform)next.transform;
-            var cg = next.GetComponent<CanvasGroup>();
-            if (cg != null) { cg.alpha = 0; Tween.Fade(cg, 1f, 0.25f, null, true); }
-            rt.localScale = new Vector3(0.96f, 0.96f, 1);
-            Tween.Scale(rt, 1f, 0.35f, Ease.OutBack, null, true);
             next.OnShow();
         }
 
@@ -77,7 +74,7 @@ namespace PhotoMania.Game
 
         public void ShowMenu()
         {
-            Grey.SetGrey(false);
+            SetGrey(false);
             Time.timeScale = 1f;
             Show(menu);
         }

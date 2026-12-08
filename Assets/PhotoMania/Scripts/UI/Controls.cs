@@ -152,9 +152,12 @@ namespace PhotoMania.UI
         }
     }
 
-    /// <summary>3x3 structuring element grid, marked cells get an X.</summary>
+    /// <summary>3x3 structuring element. Cells in the mask are red. The middle cell is the origin and always shows ✕;
+    /// the 8 neighbours show a small dot (●) when they are part of the mask. Every cell toggles.</summary>
     public class MaskGrid : TileControl
     {
+        public const int Origin = 4;
+        static readonly Color MaskOn = new Color32(235, 75, 75, 255);
         readonly Image[] cells = new Image[9];
         readonly Text[] marks = new Text[9];
 
@@ -172,7 +175,7 @@ namespace PhotoMania.UI
                 c.sizeDelta = new Vector2(cell, cell);
                 c.anchoredPosition = new Vector2((cx - 1) * (cell + gap), (1 - cy) * (cell + gap));
                 g.cells[i] = c.Body();
-                g.marks[i] = UIKit.Label(c, "✕", 34, UIKit.Ink);
+                g.marks[i] = i == Origin ? UIKit.Label(c, "✕", 36, UIKit.Ink) : UIKit.Label(c, "●", 14, UIKit.Ink);
                 int idx = i;
                 var b = c.gameObject.AddComponent<Button>();
                 b.transition = Selectable.Transition.None;
@@ -197,8 +200,9 @@ namespace PhotoMania.UI
             for (int i = 0; i < 9; i++)
             {
                 bool on = (Value & (1 << i)) != 0;
-                cells[i].color = on ? UIKit.Vivid(accent) : Color.white;
-                marks[i].enabled = on;
+                // one red for every cell in the mask; the ✕ on the origin never goes away, the dots only show when on
+                cells[i].color = on ? MaskOn : Color.white;
+                marks[i].enabled = i == Origin || on;
             }
         }
 

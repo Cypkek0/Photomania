@@ -21,7 +21,7 @@ namespace PhotoMania.Game
             PlayerAvatar.Recolor(avatar, p.Color);
             nameText.text = label;
             if (scoreText != null) scoreText.text = Mathf.RoundToInt(p.Score).ToString();
-            if (cross != null) cross.enabled = p.Out;
+            if (cross != null) cross.gameObject.SetActive(p.Out); // its Animator stamps it in on enable
         }
     }
 }

@@ -29,7 +29,7 @@ namespace PhotoMania.Game
         void Submit()
         {
             string n = input.text.Trim();
-            if (n.Length == 0) { Tween.Scale(input.transform, 1.1f, 0.1f, Ease.OutBack, () => Tween.Scale(input.transform, 1f, 0.2f), true); return; }
+            if (n.Length == 0) { input.Trigger("Shake"); return; }
             Settings.Name = n;
             App.ShowMenu();
         }
