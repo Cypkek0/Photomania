@@ -9,7 +9,8 @@ namespace PhotoMania.UI
 {
     /// <summary>
     /// Ben-Day dotted background: a solid base color plus a tiling dot mask (DotMask.png, made from background.jpg),
-    /// so the palette can glide to new colors. Dots drift softly toward the top right.
+    /// so the palette can glide to new colors (picked at random per round). The drift toward the top right is the
+    /// Dots_Drift clip on this object's Animator; faster moods just speed the Animator up.
     /// </summary>
     public class DotBackground : MonoBehaviour
     {
@@ -34,15 +35,19 @@ namespace PhotoMania.UI
 
         public Image baseImg;
         public RawImage dots;
-        Vector2 offset;
-        float speed = 0.012f, targetSpeed = 0.012f;
+        float speed = 1f, targetSpeed = 1f;
         Color fromBase, fromDot, toBase, toDot;
         float blend = 1f;
         int lastPalette = -1;
         const float tileUnits = 520f;
+        Animator anim;
 
         void Awake()
         {
+            anim = GetComponent<Animator>();
+            // dot size: one tile of the mask covers 520 canvas units (the Animator only moves x/y)
+            var r = ((RectTransform)transform).rect;
+            dots.uvRect = new Rect(0, 0, r.width / tileUnits, r.height / tileUnits);
             var p = calm[Random.Range(0, calm.Length)];
             toBase = fromBase = p.baseC; toDot = fromDot = p.dot;
             baseImg.color = toBase; dots.color = toDot;
@@ -60,7 +65,7 @@ namespace PhotoMania.UI
             fromBase = baseImg.color; fromDot = dots.color;
             toBase = Color.Lerp(c.baseC, v.baseC, vivT);
             toDot = Color.Lerp(c.dot, v.dot, vivT);
-            targetSpeed = Mathf.Lerp(0.012f, 0.05f, vivT);
+            targetSpeed = Mathf.Lerp(1f, 4f, vivT); // Animator speed: 1 = calm drift of Dots_Drift
             blend = instant ? 1f : 0f;
             if (instant) { baseImg.color = toBase; dots.color = toDot; speed = targetSpeed; }
         }
@@ -69,7 +74,7 @@ namespace PhotoMania.UI
         {
             float dt = Time.unscaledDeltaTime;
             speed = Mathf.Lerp(speed, targetSpeed, dt * 1.5f);
-            offset -= new Vector2(1f, 1f) * speed * dt;
+            if (anim != null) anim.speed = speed;
             if (blend < 1f)
             {
                 blend = Mathf.Min(1f, blend + dt / 1.8f);
@@ -77,8 +82,6 @@ namespace PhotoMania.UI
                 baseImg.color = Color.Lerp(fromBase, toBase, t);
                 dots.color = Color.Lerp(fromDot, toDot, t);
             }
-            var r = ((RectTransform)transform).rect;
-            dots.uvRect = new Rect(offset.x % 1f, offset.y % 1f, r.width / tileUnits, r.height / tileUnits);
         }
     }
 }

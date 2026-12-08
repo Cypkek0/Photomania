@@ -40,14 +40,21 @@ namespace PhotoMania.Game
             Settings.Color = idx;
             Refresh(idx);
             Sfx.Pop();
-            Tween.Scale(avatar, 1.15f, 0.1f, Ease.OutBack, () => Tween.Scale(avatar, 1f, 0.25f, Ease.OutBack, null, true), true);
+            avatar.Trigger("Pulse");
         }
+
+        const float SwatchSize = 86f, ChosenSize = 102f;
 
         void Refresh(int idx)
         {
             PlayerAvatar.Recolor(avatar, idx);
             colorName.text = UIKit.Crayons[idx].name;
-            for (int k = 0; k < swatches.Length; k++) swatches[k].GetComponent<Bouncy>().SetRest(k == idx ? 1.18f : 1f);
+            // the chosen swatch is a bit bigger (size, not scale: the button's Animator owns the scale)
+            for (int k = 0; k < swatches.Length; k++)
+            {
+                float s = k == idx ? ChosenSize : SwatchSize;
+                ((RectTransform)swatches[k].transform).sizeDelta = new Vector2(s, s);
+            }
         }
     }
 }

@@ -289,7 +289,7 @@ MonoBehaviour:
     m_PersistentCalls:
       m_Calls: []
   m_FontData:
-    m_Font: {fileID: 10102, guid: 0000000000000000e000000000000000, type: 0}
+    m_Font: {fileID: 12800000, guid: 9e254d1cfbca4204bfd575a9003f73cb, type: 3}
     m_FontSize: 32
     m_FontStyle: 1
     m_BestFit: 1
@@ -518,7 +518,7 @@ MonoBehaviour:
     m_PersistentCalls:
       m_Calls: []
   m_FontData:
-    m_Font: {fileID: 10102, guid: 0000000000000000e000000000000000, type: 0}
+    m_Font: {fileID: 12800000, guid: 9e254d1cfbca4204bfd575a9003f73cb, type: 3}
     m_FontSize: 40
     m_FontStyle: 1
     m_BestFit: 0
@@ -541,6 +541,7 @@ GameObject:
   m_Component:
   - component: {fileID: 6302272716929211403}
   - component: {fileID: 5523628717914734049}
+  - component: {fileID: 8640644464705220079}
   m_Layer: 5
   m_Name: LobbyRow
   m_TagString: Untagged
@@ -590,6 +591,28 @@ MonoBehaviour:
   scoreText: {fileID: 0}
   cross: {fileID: 0}
   kick: {fileID: 6575805978161064882}
+--- !u!95 &8640644464705220079
+Animator:
+  serializedVersion: 7
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 7697096466767816238}
+  m_Enabled: 1
+  m_Avatar: {fileID: 0}
+  m_Controller: {fileID: 9100000, guid: 43a9795731fbdf94a8f476c556e0426a, type: 2}
+  m_CullingMode: 0
+  m_UpdateMode: 2
+  m_ApplyRootMotion: 0
+  m_LinearVelocityBlending: 0
+  m_StabilizeFeet: 0
+  m_AnimatePhysics: 0
+  m_WarningMessage: 
+  m_HasTransformHierarchy: 1
+  m_AllowConstantClipSamplingOptimization: 1
+  m_KeepAnimatorStateOnDisable: 0
+  m_WriteDefaultValuesOnDisable: 0
 --- !u!1 &8228118002445795432
 GameObject:
   m_ObjectHideFlags: 0
@@ -600,7 +623,8 @@ GameObject:
   m_Component:
   - component: {fileID: 4613758720926484984}
   - component: {fileID: 6575805978161064882}
-  - component: {fileID: 773342701055369072}
+  - component: {fileID: 6359873292489382157}
+  - component: {fileID: 388305621636317425}
   m_Layer: 5
   m_Name: Kick
   m_TagString: Untagged
@@ -649,7 +673,7 @@ MonoBehaviour:
     m_SelectOnDown: {fileID: 0}
     m_SelectOnLeft: {fileID: 0}
     m_SelectOnRight: {fileID: 0}
-  m_Transition: 0
+  m_Transition: 3
   m_Colors:
     m_NormalColor: {r: 1, g: 1, b: 1, a: 1}
     m_HighlightedColor: {r: 0.9607843, g: 0.9607843, b: 0.9607843, a: 1}
@@ -673,8 +697,42 @@ MonoBehaviour:
   m_TargetGraphic: {fileID: 8145409628923421573}
   m_OnClick:
     m_PersistentCalls:
-      m_Calls: []
---- !u!114 &773342701055369072
+      m_Calls:
+      - m_Target: {fileID: 388305621636317425}
+        m_TargetAssemblyTypeName: PhotoMania.UI.UISfx, Assembly-CSharp
+        m_MethodName: Click
+        m_Mode: 1
+        m_Arguments:
+          m_ObjectArgument: {fileID: 0}
+          m_ObjectArgumentAssemblyTypeName: 
+          m_IntArgument: 0
+          m_FloatArgument: 0
+          m_StringArgument: 
+          m_BoolArgument: 0
+        m_CallState: 2
+--- !u!95 &6359873292489382157
+Animator:
+  serializedVersion: 7
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 8228118002445795432}
+  m_Enabled: 1
+  m_Avatar: {fileID: 0}
+  m_Controller: {fileID: 9100000, guid: 86ddc4dddfed83d478542e19c9bfd7ed, type: 2}
+  m_CullingMode: 0
+  m_UpdateMode: 2
+  m_ApplyRootMotion: 0
+  m_LinearVelocityBlending: 0
+  m_StabilizeFeet: 0
+  m_AnimatePhysics: 0
+  m_WarningMessage: 
+  m_HasTransformHierarchy: 1
+  m_AllowConstantClipSamplingOptimization: 1
+  m_KeepAnimatorStateOnDisable: 0
+  m_WriteDefaultValuesOnDisable: 0
+--- !u!114 &388305621636317425
 MonoBehaviour:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
@@ -683,12 +741,9 @@ MonoBehaviour:
   m_GameObject: {fileID: 8228118002445795432}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: ad9ff2ed4a3dd3840b5a81a5df6ec744, type: 3}
+  m_Script: {fileID: 11500000, guid: 1b41ed6cdb576a047b8008d3eabb37e9, type: 3}
   m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::PhotoMania.UI.Bouncy
-  hoverScale: 1.06
-  pressScale: 0.93
-  clickSound: 1
+  m_EditorClassIdentifier: Assembly-CSharp::PhotoMania.UI.UISfx
 --- !u!1 &8451054800082219798
 GameObject:
   m_ObjectHideFlags: 0

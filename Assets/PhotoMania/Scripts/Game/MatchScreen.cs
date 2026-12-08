@@ -173,7 +173,6 @@ namespace PhotoMania.Game
             {
                 var p = players[i];
                 var row = Instantiate(sidebarRowPrefab, playerList);
-                UIKit.ApplyFont(row.gameObject);
                 var rt = (RectTransform)row.transform;
                 rt.anchoredPosition = new Vector2(0, -i * (rt.sizeDelta.y + 10));
                 row.Set(p, p.Name, p.Id == session.LocalId ? UIKit.Pastels[1] : UIKit.Pastels[(p.Color + 4) % UIKit.Pastels.Length]);
@@ -188,12 +187,7 @@ namespace PhotoMania.Game
                 if (!sideRows.TryGetValue(p.Id, out var row) || row == null) continue;
                 row.scoreText.text = Mathf.RoundToInt(p.Score).ToString();
                 var cross = row.cross;
-                if (p.Out && !cross.enabled)
-                {
-                    cross.enabled = true;
-                    cross.transform.localScale = Vector3.one * 2.5f;
-                    Tween.Scale(cross.transform, 1f, 0.4f, Ease.OutBack, null, true);
-                }
+                if (p.Out && !cross.gameObject.activeSelf) cross.gameObject.SetActive(true); // Animator: Cross_Stamp
                 if (p.Left) row.nameText.text = p.Name + " (left)";
             }
         }
@@ -228,7 +222,7 @@ namespace PhotoMania.Game
                     lastTickSecond = sec;
                     Sfx.Tick();
                     timerText.color = new Color32(220, 40, 60, 255);
-                    Tween.Scale(timerBadge, 1.12f, 0.1f, Ease.OutBack, () => Tween.Scale(timerBadge, 1f, 0.2f), true);
+                    timerBadge.Trigger("Pulse");
                 }
             }
 
@@ -240,8 +234,8 @@ namespace PhotoMania.Game
         {
             if (!playing || submitted || Paused || rd == null) return;
             submitted = true;
-            if (fromKey) Sfx.Click(); // a mouse click already sounds via Bouncy
-            Tween.Scale(submitBtn.transform, 0f, 0.25f, Ease.InBack, () => submitBtn.gameObject.SetActive(false), true);
+            if (fromKey) Sfx.Click(); // a mouse click already sounds via the button's OnClick (UISfx)
+            HideSubmit();
             if (!Multi) { timeLeft = 0f; return; }
 
             // multiplayer: the shared clock keeps running for everyone else
@@ -312,7 +306,21 @@ namespace PhotoMania.Game
             float from = float.Parse(scoreText.text == "" ? "0" : scoreText.text);
             float to = score;
             Tween.To(scoreText, "score", 0.8f, Ease.OutCubic, t => scoreText.text = Mathf.RoundToInt(Mathf.Lerp(from, to, t)).ToString());
-            Tween.Scale(scoreText.transform, 1.3f, 0.15f, Ease.OutBack, () => Tween.Scale(scoreText.transform, 1f, 0.3f));
+            scoreText.Trigger("Pulse");
+        }
+
+        /// <summary>Plays the Submit button's Hide state, then turns it off.</summary>
+        void HideSubmit()
+        {
+            if (!submitBtn.gameObject.activeSelf) return;
+            submitBtn.Trigger("Hide");
+            StartCoroutine(DisableAfter(submitBtn.gameObject, 0.25f));
+        }
+
+        static IEnumerator DisableAfter(GameObject go, float seconds)
+        {
+            yield return new WaitForSecondsRealtime(seconds);
+            if (go) go.SetActive(false);
         }
 
         // ------------------------------------------------------------------ multiplayer
@@ -339,7 +347,7 @@ namespace PhotoMania.Game
                 }
             }
             yield return new WaitForSeconds(0.6f);
-            app.Grey.SetGrey(false);
+            app.SetGrey(false);
             ClearRoundVisuals();
             busy = false;
         }
@@ -355,7 +363,7 @@ namespace PhotoMania.Game
             targetImg = Filters.Run(src, r.Target);
             targetTex = targetImg.WriteTo(targetTex);
 
-            app.Grey.SetGrey(false);
+            app.SetGrey(false);
             float baseTime = RoundGen.TimeFor(r.Round);
             int tier = baseTime >= 30 ? 0 : baseTime >= 25 ? 1 : baseTime >= 20 ? 2 : 3;
             if (tier != lastTier) { app.Background.SetMood(tier); lastTier = tier; }
@@ -371,9 +379,8 @@ namespace PhotoMania.Game
             Sfx.Whoosh();
             bar.SetLineup(ids, 0.35f);
             yield return new WaitForSeconds(2.6f);
-            var icg = intro.GetComponent<CanvasGroup>();
-            Tween.Fade(icg, 0f, 0.35f);
-            Tween.Scale(intro, 1.2f, 0.35f, Ease.InCubic, () => intro.gameObject.SetActive(false));
+            intro.Trigger("Hide");
+            StartCoroutine(DisableAfter(intro.gameObject, 0.35f));
             yield return new WaitForSeconds(0.3f);
 
             // --- get ready: target big in the middle for 5 seconds
@@ -384,15 +391,14 @@ namespace PhotoMania.Game
             targetFrame.Rt.gameObject.SetActive(true);
             targetFrame.Rt.sizeDelta = big;
             targetFrame.Rt.anchoredPosition = Vector2.zero;
-            targetFrame.Rt.localScale = Vector3.zero;
             targetFrame.Group.alpha = 1;
-            Tween.Scale(targetFrame.Rt, 1f, 0.5f, Ease.OutBack);
+            targetFrame.PlayAnim("Show");
             Sfx.Pop();
             roundLabel.text = "Get ready!";
             for (int s = 5; s > 0; s--)
             {
                 timerText.text = s.ToString();
-                Tween.Scale(timerText.transform, 1.3f, 0.1f, Ease.OutBack, () => Tween.Scale(timerText.transform, 1f, 0.3f));
+                timerText.Trigger("Pulse");
                 Sfx.Tick();
                 yield return new WaitForSeconds(1f);
             }
@@ -426,15 +432,12 @@ namespace PhotoMania.Game
             submitted = false;
             playing = true;
             bar.SetInteractable(true);
-            submitBtn.gameObject.SetActive(true);
-            submitBtn.transform.localScale = Vector3.zero;
-            Tween.Scale(submitBtn.transform, 1f, 0.35f, Ease.OutBack, null, true);
+            submitBtn.gameObject.SetActive(true); // pops in by itself (Button_Show)
             // multiplayer: also stop early once the host resolved this round (everyone submitted)
             while (timeLeft > 0f && !(Multi && lastResults != null && lastResults.Round == r.Round)) yield return null;
             playing = false;
             bar.SetInteractable(false);
-            if (submitBtn.gameObject.activeSelf)
-                Tween.Scale(submitBtn.transform, 0f, 0.25f, Ease.InBack, () => submitBtn.gameObject.SetActive(false), true);
+            HideSubmit();
             renderVersion++; // drop in-flight renders
 
             if (!(Multi && submitted))
@@ -454,15 +457,11 @@ namespace PhotoMania.Game
         {
             var panel = introCard;
             panel.gameObject.SetActive(true);
+            panel.PlayAnim("In"); // RoundIntro_In: elastic pop + tilt
             panel.Body().color = UIKit.Pastels[rng.Next(UIKit.Pastels.Length)];
-            panel.GetComponent<CanvasGroup>().alpha = 1f;
             introTitle.text = $"ROUND {r.Round}";
             introSub.text = $"{Mathf.RoundToInt(r.Time)} seconds  ·  {Mathf.RoundToInt(r.Required * 100)}% accuracy to pass";
             introTiles.text = $"{r.Lineup.Length} filter{(r.Lineup.Length == 1 ? "" : "s")} in play";
-            panel.localScale = Vector3.zero;
-            panel.localRotation = Quaternion.Euler(0, 0, -6);
-            Tween.Scale(panel, 1f, 0.6f, Ease.OutElastic);
-            Tween.To(panel, "rot", 0.6f, Ease.OutBack, t => panel.localRotation = Quaternion.Euler(0, 0, Mathf.LerpUnclamped(-6, 0, t)));
             return panel;
         }
 
@@ -512,15 +511,12 @@ namespace PhotoMania.Game
             panel.gameObject.SetActive(true);
             panel.anchoredPosition = new Vector2(0, 120);
             panel.localRotation = Quaternion.identity;
-            var cg = panel.GetComponent<CanvasGroup>();
-            cg.alpha = 1f;
+            panel.PlayAnim("In"); // Windup_In
             var pct = windupPct;
             var sub = windupSub;
             pct.text = "0%";
             pct.fontSize = 60;
             sub.text = "";
-            panel.localScale = Vector3.zero;
-            Tween.Scale(panel, 1f, 0.4f, Ease.OutBack);
             var body = panel.Body();
             Color startC = UIKit.Pastels[2];
             body.color = startC;
@@ -545,20 +541,20 @@ namespace PhotoMania.Game
             if (pass)
             {
                 body.color = new Color32(190, 245, 170, 255);
-                Tween.Scale(panel, 1.15f, 0.12f, Ease.OutBack, () => Tween.Scale(panel, 1f, 0.4f, Ease.OutElastic));
+                panel.Trigger("Pass");
                 if (dramatic) app.Fireworks.Show(2.2f); else app.Fireworks.Burst(Vector2.zero, 50);
             }
             else
             {
                 body.color = new Color32(225, 225, 230, 255);
                 Sfx.Sad();
-                app.Grey.SetGrey(true);
-                Tween.To(panel, "sink", 0.6f, Ease.OutCubic, k => panel.anchoredPosition = new Vector2(0, 120 - 30 * k));
+                app.SetGrey(true);
+                panel.Trigger("Fail");
             }
             yield return new WaitForSecondsRealtime(2.4f);
-            Tween.Fade(cg, 0f, 0.3f, () => { if (panel) panel.gameObject.SetActive(false); }, true);
-            Tween.Scale(panel, 0.6f, 0.3f, Ease.InBack, null, true);
+            panel.Trigger("Hide");
             yield return new WaitForSecondsRealtime(0.3f);
+            panel.gameObject.SetActive(false);
         }
 
         // ------------------------------------------------------------------ game over (singleplayer)
@@ -569,16 +565,14 @@ namespace PhotoMania.Game
             if (record) Settings.HighScore = final;
             if (round - 1 > Settings.BestRound) Settings.BestRound = round - 1;
             yield return new WaitForSecondsRealtime(0.4f);
-            app.Grey.SetGrey(false);
+            app.SetGrey(false);
             introCard.gameObject.SetActive(false);
             windupCard.gameObject.SetActive(false);
 
             gameOverWho.text = $"Well played, {Settings.Name}. You made it through {round - 1} round{(round - 1 == 1 ? "" : "s")}.";
             gameOverScore.text = $"Score  {final}";
             gameOverBest.text = record ? "★ NEW HIGH SCORE! ★" : $"★ High score  {Settings.HighScore}";
-            gameOverPanel.SetActive(true);
-            gameOverCard.localScale = Vector3.zero;
-            Tween.Scale(gameOverCard, 1f, 0.6f, Ease.OutBack, null, true);
+            gameOverPanel.SetActive(true); // the card pops in by itself (Card_Show)
             app.Fireworks.Confetti(record ? 220 : 90);
             if (record) app.Fireworks.Show(2.5f);
         }
@@ -587,12 +581,10 @@ namespace PhotoMania.Game
         void ShowPodium(IList<PlayerInfo> ranked)
         {
             playing = false;
-            app.Grey.SetGrey(false);
+            app.SetGrey(false);
             introCard.gameObject.SetActive(false);
             windupCard.gameObject.SetActive(false);
-            podiumPanel.SetActive(true);
-
-            float[] heights = { 330, 240, 170 };
+            // fill the slots first; the card's Animator (Podium_Show) grows the blocks and pops the players in
             for (int place = 0; place < podiumSlots.Length; place++)
             {
                 var slot = podiumSlots[place];
@@ -601,20 +593,10 @@ namespace PhotoMania.Game
                 slot.who.gameObject.SetActive(has);
                 if (!has) continue;
                 var p = ranked[place];
-                var block = slot.block;
-                var who = slot.who;
-                float hgt = heights[place];
-                float bw = block.sizeDelta.x;
-                block.sizeDelta = new Vector2(bw, 0);
-                Tween.To(block, "grow", 0.8f, Ease.OutBack, k => block.sizeDelta = new Vector2(bw, hgt * k), null, true, 0.3f + (2 - place) * 0.35f);
-                who.anchoredPosition = new Vector2(who.anchoredPosition.x, 170 + hgt + 135);
                 PlayerAvatar.Recolor(slot.avatar, p.Color);
                 slot.name.text = $"{p.Name}  ·  {Mathf.RoundToInt(p.Score)}";
-                who.localScale = Vector3.zero;
-                Tween.Scale(who, 1f, 0.6f, Ease.OutBack, () => Sfx.Pop(), true, 0.9f + (2 - place) * 0.35f);
             }
-            podiumCard.localScale = Vector3.zero;
-            Tween.Scale(podiumCard, 1f, 0.6f, Ease.OutBack, null, true);
+            podiumPanel.SetActive(true);
             app.Fireworks.Show(4f);
         }
 
@@ -625,9 +607,7 @@ namespace PhotoMania.Game
             if (!Multi) Time.timeScale = 0f;
             pauseNote.text = Multi ? "The shared clock keeps running!" : "The clock is stopped.";
             pauseQuitLabel.text = Multi ? "Leave match" : "Quit to menu";
-            pausePanel.SetActive(true);
-            pauseCard.localScale = Vector3.zero;
-            Tween.Scale(pauseCard, 1f, 0.4f, Ease.OutBack, null, true);
+            pausePanel.SetActive(true); // the card pops in by itself (Card_Show)
         }
 
         void ClosePause()

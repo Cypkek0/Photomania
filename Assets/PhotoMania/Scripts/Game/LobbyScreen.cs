@@ -41,7 +41,6 @@ namespace PhotoMania.Game
                 var p = s.Players[i];
                 int col = i % 2, row = i / 2;
                 var r = Instantiate(rowPrefab, list);
-                UIKit.ApplyFont(r.gameObject);
                 var rt = (RectTransform)r.transform;
                 rt.anchorMin = rt.anchorMax = new Vector2(col == 0 ? 0.25f : 0.75f, 1);
                 rt.anchoredPosition = new Vector2(0, -70 - row * 145);
@@ -50,8 +49,6 @@ namespace PhotoMania.Game
                 bool canKick = s.IsHost && p.Id != 0;
                 r.kick.gameObject.SetActive(canKick);
                 if (canKick) { int id = p.Id; r.kick.onClick.AddListener(() => s.KickPlayer(id)); }
-                rt.localScale = Vector3.zero;
-                Tween.Scale(rt, 1f, 0.35f, Ease.OutBack, null, true, i * 0.04f);
             }
             status.text = s.IsHost
                 ? $"{s.Players.Count}/{Session.MaxPlayers} players  ·  press Start when everyone is in"
