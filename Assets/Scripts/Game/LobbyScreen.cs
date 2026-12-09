@@ -53,6 +53,8 @@ namespace PhotoMania.Game
             status.text = s.IsHost
                 ? $"{s.Players.Count}/{Session.MaxPlayers} players  ·  press Start when everyone is in"
                 : (s.LocalId < 0 ? "Connecting..." : $"{s.Players.Count}/{Session.MaxPlayers} players  ·  waiting for the host");
+            int own = s.SharedPhotoCount;
+            if (own > 0) status.text += $"\n{own} player photo{(own == 1 ? "" : "s")} in the mix";
         }
     }
 }

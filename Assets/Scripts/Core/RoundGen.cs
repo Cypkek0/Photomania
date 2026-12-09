@@ -14,6 +14,7 @@ namespace PhotoMania.Core
         public FilterStep[] Target;   // hidden chain: order + values used to make the target
         public float Time;
         public float Required;
+        public string PhotoData;      // multiplayer: the photo itself, JPG as base64 (peers may not have the file)
     }
 
     public static class RoundGen

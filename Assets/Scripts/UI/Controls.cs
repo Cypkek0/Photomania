@@ -175,7 +175,7 @@ namespace PhotoMania.UI
                 c.sizeDelta = new Vector2(cell, cell);
                 c.anchoredPosition = new Vector2((cx - 1) * (cell + gap), (1 - cy) * (cell + gap));
                 g.cells[i] = c.Body();
-                g.marks[i] = i == Origin ? UIKit.Label(c, "✕", 36, UIKit.Ink) : UIKit.Label(c, "●", 14, UIKit.Ink);
+                g.marks[i] = i == Origin ? UIKit.Icon(c, "✕", 36, UIKit.Ink) : UIKit.Icon(c, "●", 14, UIKit.Ink);
                 int idx = i;
                 var b = c.gameObject.AddComponent<Button>();
                 b.transition = Selectable.Transition.None;

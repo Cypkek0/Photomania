@@ -9,7 +9,7 @@ namespace PhotoMania.Game
     {
         static GameApp inst;
         /// <summary>The running app. Falls back to a scene lookup if the static got reset (e.g. editor domain reload).</summary>
-        public static GameApp I => inst != null ? inst : (inst = FindFirstObjectByType<GameApp>());
+        public static GameApp I => inst != null ? inst : (inst = FindAnyObjectByType<GameApp>());
 
         [Header("Tuning")]
         [Tooltip("Accuracy needed to clear a round (0..1). Rounds above 10 add 1% each.")]
@@ -18,6 +18,7 @@ namespace PhotoMania.Game
         [Header("Scene")]
         [Tooltip("Font for UI built at runtime (filter tiles).")]
         public Font font;
+        public Font iconFont;   // bundled symbol font for ⚙ ✕ ▶ ★ ... (macOS has no Segoe UI Symbol)
         public Canvas canvas;
         public DotBackground background;
         public Fireworks fireworks;

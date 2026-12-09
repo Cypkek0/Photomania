@@ -50,7 +50,18 @@ namespace PhotoMania.UI
         /// (filter tiles); everything in the scene and prefabs already has it assigned.</summary>
         public static Font Font => Game.GameApp.I.font;
 
-        // ---------- animator shortcuts (clips + controllers live in Assets/PhotoMania/Animations) ----------
+        /// <summary>Symbol font for icons (Art/Fonts/SegoeUISymbol.ttf, bundled so ⚙ ✕ ☀ ... show on macOS too).</summary>
+        public static Font IconFont => Game.GameApp.I.iconFont != null ? Game.GameApp.I.iconFont : Font;
+
+        /// <summary>Label with the icon font, for a lone symbol.</summary>
+        public static Text Icon(Transform parent, string symbol, int size, Color color, TextAnchor align = TextAnchor.MiddleCenter, string name = "Icon")
+        {
+            var t = Label(parent, symbol, size, color, align, name);
+            t.font = IconFont;
+            return t;
+        }
+
+        // ---------- animator shortcuts (clips + controllers live in Assets/Animations) ----------
         /// <summary>Restarts a state of the object's Animator (searches every layer).</summary>
         public static void PlayAnim(this Component c, string state)
         {
@@ -176,7 +187,8 @@ namespace PhotoMania.UI
             var (sym, col) = GlyphLook(glyph);
             var b = Img(parent, Circle, col, "Glyph").rectTransform;
             b.sizeDelta = new Vector2(size, size);
-            var t = Label(b, sym, Mathf.RoundToInt(size * 0.55f), Ink);
+            bool letter = sym.Length == 1 && char.IsLetter(sym[0]);   // R / G / B keep the game font
+            var t = letter ? Label(b, sym, Mathf.RoundToInt(size * 0.55f), Ink) : Icon(b, sym, Mathf.RoundToInt(size * 0.55f), Ink);
             t.rectTransform.Stretch();
             return b;
         }

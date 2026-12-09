@@ -6,7 +6,7 @@ EditorBuildSettings:
   serializedVersion: 2
   m_Scenes:
   - enabled: 1
-    path: Assets/PhotoMania/Scenes/PhotoMania.unity
+    path: Assets/Scenes/PhotoMania.unity
     guid: 987cf3318db22a2409da6f7d2a82ca4a
   m_configObjects:
     com.unity.input.settings.actions: {fileID: -944628639613478452, guid: 052faaac586de48259a63d0c4782560b, type: 3}

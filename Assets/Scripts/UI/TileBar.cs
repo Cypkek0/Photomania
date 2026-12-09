@@ -36,7 +36,7 @@ namespace PhotoMania.UI
             header.offsetMin = new Vector2(10, -58); header.offsetMax = new Vector2(-10, -6);
             var hitImg = header.gameObject.AddComponent<Image>();
             hitImg.color = new Color(1, 1, 1, 0.001f);
-            var grip = UIKit.Label(header, "⠿", 26, new Color(UIKit.Ink.r, UIKit.Ink.g, UIKit.Ink.b, 0.5f), TextAnchor.MiddleLeft);
+            var grip = UIKit.Icon(header, "⠿", 26, new Color(UIKit.Ink.r, UIKit.Ink.g, UIKit.Ink.b, 0.5f), TextAnchor.MiddleLeft);
             grip.rectTransform.Stretch(4, 0, 0, 0);
             var name = UIKit.Label(header, def.Name, 25, UIKit.Ink);
             name.rectTransform.Stretch(26, 6, 0, 0);

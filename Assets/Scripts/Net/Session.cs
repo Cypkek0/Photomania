@@ -23,7 +23,8 @@ namespace PhotoMania.Net
     [Serializable] public class HelloMsg { public string Name; public int Color; }
     [Serializable] public class WelcomeMsg { public int Id; }
     [Serializable] public class TextMsg { public string Text; }
-    [Serializable] public class LobbyMsg { public PlayerInfo[] Players; }
+    [Serializable] public class LobbyMsg { public PlayerInfo[] Players; public int Photos; }
+    [Serializable] public class PhotoMsg { public string Name; public string Data; }
     [Serializable] public class ResultMsg { public int Round; public float Acc; }
 
     [Serializable]
@@ -41,6 +42,7 @@ namespace PhotoMania.Net
     public sealed class Session : IDisposable
     {
         public const int MaxPlayers = 6;
+        public const int MaxPhotosPerPlayer = 12;
 
         public static Session Current { get; private set; }
 
@@ -66,7 +68,15 @@ namespace PhotoMania.Net
         float resolveDeadline = -1f, nextRoundAt = -1f;
         int startCount;
         bool matchOver;
+        string lastPhoto;
         readonly System.Random rng = new System.Random();
+        // players' own photos, sent to the host in the lobby (host: id -> photo names; client: still to send)
+        readonly Dictionary<int, List<string>> sharedPhotos = new Dictionary<int, List<string>>();
+        readonly Queue<string> uploads = new Queue<string>();
+        int lobbyPhotos;
+
+        /// <summary>Own photos in this match's pool (every player's, the host's included).</summary>
+        public int SharedPhotoCount => IsHost ? PhotoLibrary.UserNames.Length + sharedPhotos.Values.Sum(l => l.Count) : lobbyPhotos;
 
         public PlayerInfo Local => Players.FirstOrDefault(p => p.Id == LocalId);
 
@@ -120,6 +130,8 @@ namespace PhotoMania.Net
         public void Tick()
         {
             Peer?.Poll();
+            // one own photo per frame to the host while in the lobby, so joining never stalls
+            if (Peer != null && !IsHost && !Started && LocalId >= 0 && uploads.Count > 0) SendNextPhoto();
             if (!IsHost || !Started || matchOver) return;
             if (resolveDeadline > 0 && Time.unscaledTime >= resolveDeadline) Resolve();
             if (nextRoundAt > 0 && Time.unscaledTime >= nextRoundAt) { nextRoundAt = -1; StartRound(); }
@@ -152,6 +164,20 @@ namespace PhotoMania.Net
                     if (currentRound != null && r.Round == currentRound.Round) { results[from] = r.Acc; CheckAllIn(); }
                     break;
                 }
+                case "photo":
+                {
+                    if (Started || Players.All(p => p.Id != from)) return;
+                    if (!sharedPhotos.TryGetValue(from, out var list)) sharedPhotos[from] = list = new List<string>();
+                    if (list.Count >= MaxPhotosPerPlayer) return;
+                    var m = JsonUtility.FromJson<PhotoMsg>(json);
+                    var img = PhotoLibrary.FromBase64(m.Data);
+                    if (img == null) return;
+                    string name = $"p{from}/{m.Name}";
+                    PhotoLibrary.Register(name, img);
+                    if (!list.Contains(name)) list.Add(name);
+                    BroadcastLobby();
+                    break;
+                }
                 case "leave":
                     PlayerGone(from);
                     Peer.Kick(from);
@@ -159,20 +185,42 @@ namespace PhotoMania.Net
             }
         }
 
+        void SendNextPhoto()
+        {
+            string name = uploads.Dequeue();
+            var img = PhotoLibrary.Load(name);
+            Peer.SendToHost("photo", new PhotoMsg { Name = name.Substring(PhotoLibrary.UserPrefix.Length), Data = PhotoLibrary.ToBase64(img) });
+        }
+
         void ClientHandle(string type, string json)
         {
             switch (type)
             {
-                case "welcome": LocalId = JsonUtility.FromJson<WelcomeMsg>(json).Id; break;
+                case "welcome":
+                    LocalId = JsonUtility.FromJson<WelcomeMsg>(json).Id;
+                    foreach (var n in PhotoLibrary.UserNames.Take(MaxPhotosPerPlayer)) uploads.Enqueue(n);
+                    break;
                 case "reject": End(JsonUtility.FromJson<TextMsg>(json).Text); break;
                 case "kick": End("The host removed you from the lobby."); break;
                 case "lobby":
+                {
+                    var l = JsonUtility.FromJson<LobbyMsg>(json);
                     Players.Clear();
-                    Players.AddRange(JsonUtility.FromJson<LobbyMsg>(json).Players);
+                    Players.AddRange(l.Players);
+                    lobbyPhotos = l.Photos;
                     LobbyChanged?.Invoke();
                     break;
-                case "start": Started = true; Started_?.Invoke(); break;
-                case "round": RoundStarted?.Invoke(JsonUtility.FromJson<RoundData>(json)); break;
+                }
+                case "start": Started = true; uploads.Clear(); Started_?.Invoke(); break;
+                case "round":
+                {
+                    var rd = JsonUtility.FromJson<RoundData>(json);
+                    var img = PhotoLibrary.FromBase64(rd.PhotoData);
+                    if (img != null) PhotoLibrary.Register(rd.Photo, img);
+                    rd.PhotoData = null;
+                    RoundStarted?.Invoke(rd);
+                    break;
+                }
                 case "results":
                 {
                     var r = JsonUtility.FromJson<ResultsMsg>(json);
@@ -206,7 +254,7 @@ namespace PhotoMania.Net
         // ------------ lobby (host) ------------
         void BroadcastLobby()
         {
-            Peer.Broadcast("lobby", new LobbyMsg { Players = Players.ToArray() });
+            Peer.Broadcast("lobby", new LobbyMsg { Players = Players.ToArray(), Photos = SharedPhotoCount });
             LobbyChanged?.Invoke();
         }
 
@@ -215,6 +263,7 @@ namespace PhotoMania.Net
             if (!IsHost || id == 0 || Started) return;
             Peer.SendTo(id, "kick", null);
             Players.RemoveAll(p => p.Id == id);
+            sharedPhotos.Remove(id);
             Peer.Kick(id);
             BroadcastLobby();
         }
@@ -223,7 +272,7 @@ namespace PhotoMania.Net
         {
             var p = Players.FirstOrDefault(x => x.Id == id);
             if (p == null) return;
-            if (!Started) { Players.Remove(p); BroadcastLobby(); return; }
+            if (!Started) { Players.Remove(p); sharedPhotos.Remove(id); BroadcastLobby(); return; }
             p.Left = true;
             if (!p.Out) { p.Out = true; p.OutRound = round; }
             results.Remove(id);
@@ -248,19 +297,27 @@ namespace PhotoMania.Net
         {
             round++;
             lineup = RoundGen.NextLineup(lineup, round, rng);
-            var names = PhotoLibrary.Names;
-            string photo = names[rng.Next(names.Length)];
-            var src = PhotoLibrary.Load(photo);
+            // pool: built-in photos + the host's own + every player's shared ones
+            var names = PhotoLibrary.Names.Concat(sharedPhotos.Values.SelectMany(l => l)).ToArray();
+            string photo;
+            do { photo = names[rng.Next(names.Length)]; } while (names.Length > 1 && photo == lastPhoto);
+            lastPhoto = photo;
+            // everyone (the host too) plays on the same JPG that goes over the wire
+            string data = PhotoLibrary.ToBase64(PhotoLibrary.Load(photo));
+            var src = PhotoLibrary.FromBase64(data);
+            PhotoLibrary.Register(photo, src);
             var target = MakeTarget(src, lineup, rng);
             currentRound = new RoundData
             {
                 Round = round, Photo = photo, Lineup = lineup.Select(f => (int)f).ToArray(), Target = target,
-                Time = RoundGen.TimeFor(round, lineup.Count), Required = RoundGen.RequiredFor(round, BaseRequired)
+                Time = RoundGen.TimeFor(round, lineup.Count), Required = RoundGen.RequiredFor(round, BaseRequired),
+                PhotoData = data
             };
             results.Clear();
             // intro (~2.6s) + memorize (5s) + slide (1s) + play time + generous slack
             resolveDeadline = Time.unscaledTime + 2.6f + 5f + 1f + currentRound.Time + 10f;
             Peer.Broadcast("round", currentRound);
+            currentRound.PhotoData = null;
             RoundStarted?.Invoke(currentRound);
         }
 
