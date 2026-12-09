@@ -16,7 +16,8 @@ namespace PhotoMania.Game
         public Button back;
 
         [Header("My photos")]
-        public InputField photoPath;
+        public Button includeDefaults;   // checkbox: the stock photos from StreamingAssets/Photos
+        public Text includeCheck;        // its ✓
         public Button addPhoto, openFolder;
         public Text photoInfo;
         public RawImage[] thumbs;
@@ -24,9 +25,14 @@ namespace PhotoMania.Game
 
         void Awake()
         {
-            addPhoto.onClick.AddListener(AddPhoto);
-            photoPath.onSubmit.AddListener(_ => AddPhoto());
+            addPhoto.onClick.AddListener(AddPhotos);
             openFolder.onClick.AddListener(PhotoLibrary.OpenUserFolder);
+            includeDefaults.onClick.AddListener(() =>
+            {
+                PhotoLibrary.IncludeBuiltIn = !PhotoLibrary.IncludeBuiltIn;
+                Sfx.Pop();
+                RefreshPhotos(null);
+            });
             nameInput.onEndEdit.AddListener(v => { if (!string.IsNullOrWhiteSpace(v)) Settings.Name = v; });
             for (int i = 0; i < swatches.Length; i++)
             {
@@ -54,21 +60,35 @@ namespace PhotoMania.Game
             if (focus && gameObject.activeInHierarchy) { PhotoLibrary.Refresh(); RefreshPhotos(null); }
         }
 
-        void AddPhoto()
+        /// <summary>System "Open files" dialog (several photos at once); copies the picks into the player's photo folder.</summary>
+        void AddPhotos()
         {
-            string added = PhotoLibrary.AddUserPhoto(photoPath.text, out var error);
-            if (added == null) { photoPath.Trigger("Shake"); RefreshPhotos(error); return; }
-            photoPath.text = "";
-            Sfx.Pop();
-            RefreshPhotos("Added " + added.Substring(PhotoLibrary.UserPrefix.Length));
+            var files = FileDialog.OpenPhotos();
+            if (files == null) { PhotoLibrary.OpenUserFolder(); RefreshPhotos("Copy your photos into the folder that just opened"); return; }
+            if (files.Length == 0) return;   // cancelled
+            int ok = 0; string lastError = null, lastName = null;
+            foreach (var f in files)
+            {
+                string added = PhotoLibrary.AddUserPhoto(f, out var error);
+                if (added != null) { ok++; lastName = added.Substring(PhotoLibrary.UserPrefix.Length); }
+                else lastError = System.IO.Path.GetFileName(f) + ": " + error;
+            }
+            if (ok > 0) Sfx.Pop();
+            string msg = ok == 1 ? "Added " + lastName : ok > 1 ? $"Added {ok} photos" : null;
+            if (lastError != null) msg = (msg == null ? "" : msg + "  ·  ") + lastError;
+            RefreshPhotos(msg);
         }
 
-        /// <summary>Count + thumbnails of the newest own photos; message (if any) goes on the second line.</summary>
+        /// <summary>Checkbox, count + thumbnails of the newest own photos; message (if any) goes on the second line.</summary>
         void RefreshPhotos(string message)
         {
             var mine = PhotoLibrary.UserNames;
-            photoInfo.text = (mine.Length == 0 ? "No photos of your own yet" : $"{mine.Length} photo{(mine.Length == 1 ? "" : "s")} of your own in the mix")
-                             + (string.IsNullOrEmpty(message) ? "" : "\n" + message);
+            bool defaults = PhotoLibrary.IncludeBuiltIn;
+            includeCheck.enabled = defaults;
+            string pool = mine.Length == 0
+                ? (defaults ? "Playing with the default photos" : "No photos of your own yet, so the default ones are used")
+                : $"{mine.Length} photo{(mine.Length == 1 ? "" : "s")} of your own" + (defaults ? " + the default ones" : " only");
+            photoInfo.text = pool + (string.IsNullOrEmpty(message) ? "" : "\n" + message);
             foreach (var t in thumbTex) Destroy(t);
             thumbTex.Clear();
             for (int i = 0; i < thumbs.Length; i++)

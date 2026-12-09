@@ -32,8 +32,30 @@ namespace PhotoMania.Core
         public static string[] BuiltInNames => builtIn ??= List(Folder);
         public static string[] UserNames => user ??= List(UserFolder).Select(n => UserPrefix + n).ToArray();
 
-        /// <summary>Every photo a round can use: built-in plus the player's own.</summary>
-        public static string[] Names => BuiltInNames.Concat(UserNames).ToArray();
+        const string KIncludeBuiltIn = "pm_include_defaults";
+
+        /// <summary>Options checkbox "Include default photos". Off = rounds use only the player's own photos.</summary>
+        public static bool IncludeBuiltIn
+        {
+            get => PlayerPrefs.GetInt(KIncludeBuiltIn, 1) != 0;
+            set { PlayerPrefs.SetInt(KIncludeBuiltIn, value ? 1 : 0); PlayerPrefs.Save(); }
+        }
+
+        /// <summary>True when the defaults are switched off but there is nothing of the player's own to play with.</summary>
+        public static bool UsingFallback => !IncludeBuiltIn && UserNames.Length == 0;
+
+        /// <summary>Every photo a round can use: the defaults (if included) plus the player's own.</summary>
+        public static string[] Names => Pool(null);
+
+        /// <summary>Round pool plus extra names (multiplayer: photos other players shared). Never empty: with the
+        /// defaults off and no photos of anyone's own, the defaults are used anyway.</summary>
+        public static string[] Pool(IEnumerable<string> extra)
+        {
+            var list = (IncludeBuiltIn ? BuiltInNames : new string[0]).Concat(UserNames);
+            if (extra != null) list = list.Concat(extra);
+            var arr = list.ToArray();
+            return arr.Length > 0 ? arr : BuiltInNames;
+        }
 
         /// <summary>Forget the file lists (after adding or removing photos).</summary>
         public static void Refresh() { builtIn = null; user = null; }

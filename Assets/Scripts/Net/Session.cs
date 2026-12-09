@@ -298,7 +298,7 @@ namespace PhotoMania.Net
             round++;
             lineup = RoundGen.NextLineup(lineup, round, rng);
             // pool: built-in photos + the host's own + every player's shared ones
-            var names = PhotoLibrary.Names.Concat(sharedPhotos.Values.SelectMany(l => l)).ToArray();
+            var names = PhotoLibrary.Pool(sharedPhotos.Values.SelectMany(l => l));   // host's "Include default photos" decides
             string photo;
             do { photo = names[rng.Next(names.Length)]; } while (names.Length > 1 && photo == lastPhoto);
             lastPhoto = photo;
