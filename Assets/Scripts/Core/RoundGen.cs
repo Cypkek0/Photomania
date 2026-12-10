@@ -30,26 +30,32 @@ namespace PhotoMania.Core
         public static float RequiredFor(int round, float baseRequired) =>
             Mathf.Min(0.99f, baseRequired + Mathf.Max(0, round - 10) * 0.01f);
 
-        /// <summary>Round 1 is the linear filter alone. Later rounds add one and/or swap up to two.</summary>
+        /// <summary>Round 1 is Brightness and Contrast alone. Later rounds add one and/or swap up to two of any tiles, including that one.</summary>
         public static List<FilterId> NextLineup(List<FilterId> prev, int round, System.Random r)
         {
             var cur = prev == null ? new List<FilterId>() : new List<FilterId>(prev);
-            if (!cur.Contains(FilterId.BrightnessContrast)) cur.Insert(0, FilterId.BrightnessContrast);
-            if (round <= 1) return cur;
+            if (round <= 1)
+            {
+                cur.Clear();
+                cur.Add(FilterId.BrightnessContrast);
+                return cur;
+            }
 
-            int others = cur.Count - 1;
             bool canAdd = cur.Count < MaxTiles;
-            bool add = canAdd && (others < 1 || r.NextDouble() < 0.7);
-            bool swap = others > 0 && (!add || r.NextDouble() < 0.45);
+            bool add = canAdd && (cur.Count < 2 || r.NextDouble() < 0.7);
+            bool swap = cur.Count > 0 && (!add || r.NextDouble() < 0.45);
 
             if (swap)
             {
-                int count = Mathf.Min(others, r.NextDouble() < 0.5 ? 1 : 2);
-                var swappable = Enumerable.Range(0, cur.Count).Where(i => cur[i] != FilterId.BrightnessContrast).OrderBy(_ => r.Next()).Take(count).ToList();
+                int count = Mathf.Min(cur.Count, r.NextDouble() < 0.5 ? 1 : 2);
+                var swappable = Enumerable.Range(0, cur.Count).OrderBy(_ => r.Next()).Take(count).ToList();
+                // Replacements are chosen against this snapshot, so a tile removed in the
+                // first swap is not drawn straight back into the second slot.
+                var before = new List<FilterId>(cur);
                 foreach (int idx in swappable)
                 {
-                    var without = cur.Where((f, i) => i != idx).ToList();
-                    var pick = PickNew(without, cur, r);
+                    var without = before.Where((f, i) => i != idx).ToList();
+                    var pick = PickNew(without, before, r);
                     if (pick.HasValue) cur[idx] = pick.Value;
                 }
             }
@@ -65,7 +71,7 @@ namespace PhotoMania.Core
         static FilterId? PickNew(List<FilterId> keep, List<FilterId> exclude, System.Random r)
         {
             var options = Filters.All.Select(d => d.Id)
-                .Where(id => id != FilterId.BrightnessContrast && !exclude.Contains(id) && !keep.Contains(id))
+                .Where(id => !exclude.Contains(id) && !keep.Contains(id))
                 .Where(id => keep.All(k => !Filters.Banned(k, id)))
                 .ToList();
             if (options.Count == 0) return null;
